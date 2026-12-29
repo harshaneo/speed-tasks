@@ -12,6 +12,13 @@ It is one file of about 2 MB. Nothing gets installed, and it has no ads and no a
 
 The programs and the PC in the pictures are made up.
 
+## Try it
+
+1. Download the zip from the [**Releases**](../../releases) page and unpack it.
+2. Open `speed-tasks.exe`.
+
+It needs 64-bit Windows 10 or 11. Windows may warn you that the app comes from an unknown publisher, because it is not signed. If you want to go on, choose **More info**, then **Run anyway**. You can also [build it yourself](#build-it-yourself).
+
 ## What it can do
 
 ### Right now
@@ -71,7 +78,7 @@ It does not load a driver of its own, so it cannot change the voltage of the pro
 
 ## Build it yourself
 
-There is no finished download yet. You need [Rust](https://rustup.rs) and nothing else. The app uses no outside packages.
+You need [Rust](https://rustup.rs) and nothing else. The app uses no outside packages.
 
 ```
 rustup toolchain install 1.101.0-x86_64-pc-windows-gnu
