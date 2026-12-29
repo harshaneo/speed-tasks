@@ -96,4 +96,8 @@ The app is then in `app/target/release/speed-tasks.exe`. `cargo test --workspace
 | `brand` | icon and font |
 | `pictures` | the pictures on this page |
 
-The letters are [Faculty Glyphic](https://github.com/DylanYoungKoto/FacultyGlyphic), under the [SIL Open Font License](brand/fonts/faculty-glyphic-LICENSE.txt).
+## Licence
+
+The code is under the [MIT licence](LICENSE).
+
+The font is [Faculty Glyphic](https://github.com/DylanYoungKoto/FacultyGlyphic), under the SIL Open Font License 1.1. Its text is in [`brand/fonts`](brand/fonts/faculty-glyphic-LICENSE.txt).
