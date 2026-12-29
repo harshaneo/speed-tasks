@@ -5,6 +5,8 @@ mod draw;
 mod drawings;
 mod field;
 mod kept;
+#[cfg(debug_assertions)]
+mod made_up;
 mod pages;
 mod panel;
 mod say;

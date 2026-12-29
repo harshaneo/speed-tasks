@@ -143,6 +143,20 @@ fn stem(file: &str) -> &str {
 impl Watch {
     pub fn start(bell: Bell) -> Arc<Watch> {
         let watch = Arc::new(Watch { inside: Mutex::default(), wake: Condvar::new(), now: Condvar::new(), hurry: AtomicBool::new(false), bell });
+        #[cfg(debug_assertions)]
+        if crate::made_up::on() {
+            let mut inside = watch.lock();
+            inside.seen = crate::made_up::seen();
+            let progs = inside.seen.snap.clone();
+            inside.past = progs.progs.iter().map(|p| (p.who(), (0..PAST).map(|n| crate::made_up::past_of(p, n)).collect())).collect();
+            drop(inside);
+            let bell = watch.bell.clone();
+            std::thread::spawn(move || for _ in 0..4 {
+                std::thread::sleep(Duration::from_millis(300));
+                bell.ring();
+            });
+            return watch;
+        }
         let one = watch.clone();
         std::thread::spawn(move || one.every_second());
         let one = watch.clone();
@@ -188,6 +202,10 @@ impl Watch {
     }
 
     pub fn look_now(&self, what: What) {
+        #[cfg(debug_assertions)]
+        if crate::made_up::on() {
+            return;
+        }
         match what {
             What::Starts => {
                 let mut all = starts::at_sign_in();

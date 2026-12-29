@@ -675,6 +675,11 @@ impl State {
 
     pub fn look_up_names(&mut self) {
         self.names_at = Some(Instant::now());
+        #[cfg(debug_assertions)]
+        if crate::made_up::on() {
+            self.names = crate::made_up::names();
+            return;
+        }
         self.background(|tell| tell.send(News::Names(net::names())));
     }
 
@@ -711,6 +716,10 @@ impl State {
         if self.looking.is_some() {
             return;
         }
+        #[cfg(debug_assertions)]
+        if crate::made_up::on() {
+            return;
+        }
         self.looking = Some(0);
         self.look_for_uses();
         self.background(|tell| {
@@ -724,6 +733,10 @@ impl State {
     }
 
     pub fn look_for_uses(&self) {
+        #[cfg(debug_assertions)]
+        if crate::made_up::on() {
+            return;
+        }
         self.background(|tell| tell.send(News::Uses(spies::uses())));
     }
 
