@@ -1,0 +1,17 @@
+[package]
+name = "speed-tasks"
+description = "Speed Tasks: see what your PC does, and change it."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "speed-tasks"
+path = "src/main.rs"
+
+[dependencies]
+speed-pc = { path = "../pc" }
+speed-window = { path = "../window" }
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "speed-pc"
+description = "Reads what is going on in this PC, and changes it when asked"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,8 @@
+[package]
+name = "speed-window"
+description = "A window, its drawing and its text, for every Speed app."
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true

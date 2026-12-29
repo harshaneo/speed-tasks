@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["pc", "tasks", "window"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny" # only the files called windows.rs, and those in folders called windows, may switch this off
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.dev]
+opt-level = 1
