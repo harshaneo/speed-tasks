@@ -34,6 +34,8 @@ jobs:
         timeout-minutes: 6
         run: |
           cargo +1.101.0-x86_64-pc-windows-gnu test --workspace --no-run
+          # The usual folder has a short name here (RUNNER~1), and Windows gives the long one back.
+          $env:TEMP = $env:TMP = $env:RUNNER_TEMP
           $bad = 0
           foreach ($crate in "speed-pc", "speed-tasks", "speed-window") {
             $out = "$env:RUNNER_TEMP/$crate.txt"

@@ -7,6 +7,8 @@ use std::collections::HashMap;
 const STEP: f32 = 0.008;
 
 fn steps(by: f32) -> impl Iterator<Item = f32> {
+    // Never more than a second, so that no odd number can keep it busy.
+    let by = if by.is_finite() { by.clamp(0.0, 1.0) } else { 0.0 };
     let count = (by / STEP).ceil().max(1.0);
     (0..count as usize).map(move |_| by / count)
 }
@@ -63,8 +65,10 @@ impl Flows {
         let by = self.by;
         let still = || Flow { edges: goal.map(|at| Spring { at, speed: 0.0 }), place, seen: true };
         let flow = self.all.entry(key).or_insert_with(still);
+        // Without movement there are no steps to take: it is there at once.
         if flow.place != place || by.is_infinite() {
             *flow = still();
+            return to;
         }
         flow.seen = true;
         for (n, edge) in flow.edges.iter_mut().enumerate() {
@@ -248,6 +252,11 @@ mod tests {
         assert_eq!((flows.go(1, 8, a), flows.end()), (a, false));
         flows.begin(0.016, false);
         assert_eq!((flows.go(1, 8, b), flows.end()), (b, false));
+        let mut odd = Spring::default();
+        for by in [f32::INFINITY, f32::NAN, -1.0, 1e30] {
+            odd.step(1.0, 430.0, 37.0, by, 0.2);
+            assert!(odd.at.is_finite(), "{by}");
+        }
     }
 
     #[test]
