@@ -1,6 +1,6 @@
 //! What works in the background for Windows and for programs, with a button on the right of each.
 
-use super::{asked, fits, row, tabs, title, visible};
+use super::{asked, fits, row, tabs, title};
 use crate::draw::{PLAIN, SMALL, Scene};
 use crate::drawings::{self, sign};
 use crate::state::{State, service_id};
@@ -39,7 +39,7 @@ pub fn draw_row(s: &mut Scene, state: &State, r: Rect, service: &Service) {
         let at = rect(right - START, r.y + (r.h - 36.0) / 2.0, START, 36.0);
         let over = s.over == Some(act);
         if over || s.c.edges {
-            s.p.frame(at, 2.0, s.c.hand);
+            s.p.ring(at, 18.0, 2.0, s.c.hand);
         }
         s.put(at.x + 12.0, at.y + 8.0, service.start.name(), SMALL, s.c.ink, START - 38.0);
         let (cx, cy) = (at.right() - 16.0, at.y + 18.0);
@@ -50,10 +50,11 @@ pub fn draw_row(s: &mut Scene, state: &State, r: Rect, service: &Service) {
         right = at.x - 10.0;
     }
     if is_of_windows(service) { s.sign(sign::GEAR, r.x + 12.0, r.y + 14.0, 26.0, !runs) } else { s.program(&service.path, r.x + 12.0, r.y + 14.0, 26.0) }
-    // A full square runs, an open one does not.
+    // A full dot runs, an open one does not.
     let dot = rect(r.x + 28.0, r.y + 30.0, 12.0, 12.0);
-    s.p.fill(rect(dot.x - 2.0, dot.y - 2.0, 16.0, 16.0), s.c.ground);
-    if runs { s.p.fill(dot, 0x12A150) } else { s.p.frame(dot, 2.0, s.c.soft) }
+    let under = if s.in_rows && s.over == Some(act) && !s.mute && state.service != Some(key) { s.c.hover } else { s.c.ground };
+    s.p.round(rect(dot.x - 2.0, dot.y - 2.0, 16.0, 16.0), 8.0, under);
+    if runs { s.p.round(dot, 6.0, if s.mute { 0x5FE08E } else { 0x12A150 }) } else { s.p.ring(dot, 6.0, 2.0, s.c.soft) }
     let room = right - r.x - 52.0;
     s.put(r.x + 52.0, r.y + 7.0, &service.title, PLAIN, s.c.ink, room);
     s.put(r.x + 52.0, r.y + 30.0, if service.about.is_empty() { &service.name } else { &service.about }, SMALL, s.c.soft, room);
@@ -68,26 +69,26 @@ pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
     let own = all.iter().filter(|s| !is_of_windows(s)).count();
     let which = state.which[0];
     let mut y = tabs(s, r.x, y - 8.0, &[(format!("Running {runs}"), Act::Which(0), which == 0), (format!("From other programs {own}"), Act::Which(1), which == 1), (format!("All {}", all.len()), Act::Which(2), which == 2)]);
-    s.p.line(r.x, y, r.w, 3.0, s.c.hand);
-    y += 3.0;
-    let mut shown = 0;
+    y += 4.0;
+    let mut shown: Vec<&Service> = Vec::new();
+    let mut places = Vec::new();
     for service in all {
         let fits_tab = match which { 0 => service.state != Runs::Stopped, 1 => !is_of_windows(service), _ => true };
         // Whoever types a name means all of them.
         if if words.is_empty() { !fits_tab } else { !fits(&words, &[&service.title, &service.name, &service.about]) } {
             continue;
         }
-        shown += 1;
-        if visible(s, y, ROW) {
-            draw_row(s, state, rect(r.x, y, r.w, ROW), service);
-        }
+        shown.push(service);
+        places.push((service_id(&service.name), rect(r.x, y, r.w, ROW)));
         y += ROW;
         if state.service == Some(service_id(&service.name)) {
             y = super::side::below(s, state, r, y);
         }
     }
-    if shown == 0 && !all.is_empty() {
-        y += 16.0 + s.say(r.x, y + 16.0, "No service is called that.", PLAIN, s.c.soft, None).1;
+    super::rows(s, &places, state.service, Act::Service, &|s, n, at| draw_row(s, state, at, shown[n]));
+    s.list = places;
+    if shown.is_empty() && !words.is_empty() {
+        y = super::nothing(s, r, y + 12.0, "No service is called that.");
     }
     y
 }

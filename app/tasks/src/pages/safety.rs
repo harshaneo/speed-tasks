@@ -113,7 +113,7 @@ pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
             let act = Act::Go(page);
             let line = rect(r.x, y, r.w, 44.0);
             if s.over == Some(act) {
-                s.p.fill(line, s.c.hover);
+                s.p.round(line, super::round_of(line), s.c.hover);
             }
             s.shape64(page.drawing(), r.x + 2.0, y + 9.0, 26.0);
             s.put(r.x + 38.0, y + 11.0, &words, PLAIN, s.c.ink, r.w - 74.0);

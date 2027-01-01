@@ -1,6 +1,6 @@
 //! Every program that runs, together with others of the same name or as a family tree.
 
-use super::{asked, fits, row, title, visible};
+use super::{asked, fits, row, title};
 use crate::draw::{PLAIN, SMALL, Scene, TALL};
 use crate::drawings::{self, sign};
 use crate::state::{State, group_of, one_of};
@@ -129,11 +129,13 @@ fn draw_line(s: &mut Scene, state: &State, r: Rect, line: &Line) {
         let right = end + (n + 1) as f32 * EACH - 8.0;
         let none = *value < match n { 0 | 3 => 0.05, 1 => 1.0, _ => 1000.0 };
         let ink = if none { s.c.soft } else { s.c.ink };
-        s.put_right(right, r.y + (r.h - 20.0) / 2.0 - 1.0, &if none { "–".to_string() } else { words(*value as f32) }, SMALL, ink);
+        s.put_right(right, r.y + (r.h - 20.0) / 2.0 - 4.0, &if none { "–".to_string() } else { words(*value as f32) }, SMALL, ink);
         let part = if none { 0.0 } else { (value / all).min(1.0) as f32 };
-        if part > 0.02 {
-            let long = ((EACH - 18.0) * part).max(2.0);
-            s.p.fill(rect(right - long, r.bottom() - 6.0, long, 3.0), s.c.hand);
+        let colours = (if s.c.edges { s.c.ground } else { s.c.rest }, s.c.hand);
+        if !s.c.edges {
+            s.bar(rect(right - EACH + 18.0, r.bottom() - 9.0, EACH - 18.0, 5.0), if part > 0.01 { part } else { 0.0 }, colours);
+        } else if part > 0.02 {
+            s.stripe(rect(right - EACH + 18.0, r.bottom() - 8.0, (EACH - 18.0) * part, 4.0), s.c.ink);
         }
     }
 }
@@ -166,16 +168,20 @@ pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
     };
     let y = title(s, r, drawings::PROGRAMS, "Programs", &sentence);
     header(s, state, rect(r.x, y, r.w, TALL));
-    s.p.line(r.x, y + TALL + 3.0, r.w, 3.0, s.c.hand);
-    let mut y = y + TALL + 6.0;
+    let mut y = y + TALL + 4.0;
+    let mut places = Vec::with_capacity(lines.len());
+    let mut open = false;
     for line in &lines {
-        if visible(s, y, TALL_ROW) {
-            draw_line(s, state, rect(r.x, y, r.w, TALL_ROW), line);
-        }
+        places.push((line.key, rect(r.x, y, r.w, TALL_ROW)));
         y += TALL_ROW;
-        if state.prog == Some(line.key) {
+        if state.prog == Some(line.key) && !std::mem::replace(&mut open, true) {
             y = super::side::below(s, state, r, y);
         }
+    }
+    super::rows(s, &places, state.prog, Act::Prog, &|s, n, at| draw_line(s, state, at, &lines[n]));
+    s.list = places;
+    if lines.is_empty() && !words.is_empty() {
+        y = super::nothing(s, r, y + 12.0, "No program is called that.");
     }
     y
 }

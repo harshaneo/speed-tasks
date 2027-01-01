@@ -56,6 +56,7 @@ pub mod sign {
     pub const ONCE: Drawing = &[(BLUE, "M2 2l13 10L2 22zM17 2h4.5v20H17z")];
     /// A window with its cross: it closes by itself.
     pub const CLOSE_KIND: Drawing = &[(BLUE, "M1 2h22v5H1z"), (PALE, "M1 7h22v14H1z"), (RED, "M8 9l4 3.5L16 9l2 2-4 3.5 4 3.5-2 2-4-3.5L8 20l-2-2 4-3.5L6 11z")];
+    pub const PREVIOUS: Drawing = &[(BLUE, "M16 1l4 4-7 7 7 7-4 4L5 12z")];
     pub const NEXT: Drawing = &[(BLUE, "M8 1l11 11L8 23l-4-4 7-7-7-7z")];
     pub const REPEAT: Drawing = &[(BLUE, "M12 4a9.5 9.5 0 1 0 9.5 9.5h-4A5.5 5.5 0 1 1 12 8v4l7-6-7-6z")];
     pub const PLUS: Drawing = &[(GREEN, "M9.5 2h5v7.5H22v5h-7.5V22h-5v-7.5H2v-5h7.5z")];

@@ -11,13 +11,6 @@ use speed_pc::trust::Seal;
 use speed_pc::virus::Answer;
 use speed_window::{Rect, rect};
 
-pub const WIDE: f32 = 316.0;
-const EDGE: f32 = 8.0;
-
-pub fn wanted(state: &State) -> bool {
-    matches!(state.page, Page::Programs | Page::Services | Page::Starts)
-}
-
 /// The same below the line itself, where the frame has no room. Gives where the list goes on.
 pub fn below(s: &mut Scene, state: &State, r: Rect, y: f32) -> f32 {
     if s.p.width() >= WITH_SIDE {
@@ -26,19 +19,26 @@ pub fn below(s: &mut Scene, state: &State, r: Rect, y: f32) -> f32 {
     details(s, state, r.x + 32.0, y + 12.0, (r.w - 48.0).min(520.0)).map_or(y, |end| end + 14.0)
 }
 
-pub fn draw(s: &mut Scene, state: &State, r: Rect) {
-    s.p.fill(r, if s.c.edges { s.c.ink } else { s.c.sign });
-    let inner = rect(r.x + EDGE, r.y + EDGE, r.w - EDGE * 2.0, r.h - EDGE * 2.0);
-    s.p.fill(inner, s.c.ground);
-    s.p.clip(inner);
-    let (x, w) = (inner.x + 14.0, inner.w - 28.0);
-    let end = details(s, state, x, inner.y + 16.0, w);
-    if end.is_none() {
-        s.shape64(state.page.drawing(), x + (w - 96.0) / 2.0, inner.y + 60.0, 96.0);
+/// What is known of it, on a plate of thin glass below the reel. `turn` is how far the reel still has to go: the words
+/// come from where the thing comes from. Gives how tall all of it is.
+pub fn draw(s: &mut Scene, state: &State, r: Rect, scroll: f32, turn: f32) -> f32 {
+    let page = s.c;
+    s.pane(r, 20.0, page.thin);
+    s.c = page.on_sky();
+    (s.pen, s.on_sky) = (s.c.ink, true);
+    let (turn, room) = (turn.clamp(-1.0, 1.0), s.room);
+    s.room = r.within(room);
+    s.p.clip(rect(r.x, r.y + 2.0, r.w, r.h - 4.0));
+    let was = s.fade(1.0 - turn.abs() * 0.85);
+    let (x, top, w) = (r.x + 16.0, r.y + 16.0 - scroll + turn * 22.0, r.w - 32.0);
+    let end = details(s, state, x, top, w).unwrap_or_else(|| {
         let words = match state.page { Page::Programs => "Press a program to see everything about it.", Page::Services => "Press a service to see what it is for.", _ => "Press a line to see what it starts." };
-        s.say(x, inner.y + 180.0, words, PLAIN, s.c.soft, Some((w, 3)));
-    }
+        top + s.say(x, top, words, PLAIN, s.c.ink, Some((w, 3))).1
+    });
+    s.p.faint(was);
     s.p.unclip();
+    (s.c, s.pen, s.on_sky, s.room) = (page, page.ink, false, room);
+    end + 12.0 - top + 16.0
 }
 
 /// Gives where it ends, or None if nothing is picked.
@@ -117,7 +117,7 @@ fn program(s: &mut Scene, state: &State, x: f32, y: f32, w: f32) -> Option<f32> 
             s.spot(rect(x, y, long, 38.0), act);
             s.hear_button(rect(x, y, long, 38.0), act, title.clone(), false);
             if s.over == Some(act) {
-                s.p.line(x, y + 30.0, long, 2.0, s.c.ink);
+                s.stripe(rect(x, y + 30.0, long, 2.0), s.c.ink);
             }
             if can {
                 s.plate(x + w - BUTTON, y, 38.0, "Stop", None, Act::ServiceSwitch(key), false, BUTTON);
@@ -131,11 +131,14 @@ fn program(s: &mut Scene, state: &State, x: f32, y: f32, w: f32) -> Option<f32> 
         }
         y += 10.0;
     }
-    let past = state.watch.past_of(&all.iter().map(|p| p.who()).collect::<Vec<_>>());
-    let cpu = past.iter().map(|p| p.0).fold(5.0, f32::max);
-    s.hills(rect(x, y, w, 50.0), past.iter().map(|p| p.0), PAST, cpu * 1.15, s.c.panel, s.c.hand);
-    y += 52.0;
-    y += s.say(x, y, &format!("Processor in the last 90 seconds, at most {}", say::percent(past.iter().map(|p| p.0).fold(0.0, f32::max))), SMALL, s.c.soft, Some((w, 2))).1 + 8.0;
+    // Beside the page the curve is in the reel already.
+    if !s.on_sky {
+        let past = state.watch.past_of(&all.iter().map(|p| p.who()).collect::<Vec<_>>());
+        let cpu = past.iter().map(|p| p.0).fold(5.0, f32::max);
+        s.hills(rect(x, y, w, 50.0), past.iter().map(|p| p.0), PAST, cpu * 1.15, s.c.panel, s.c.hand);
+        y += 52.0;
+        y += s.say(x, y, &format!("Processor in the last 90 seconds, at most {}", say::percent(past.iter().map(|p| p.0).fold(0.0, f32::max))), SMALL, s.c.soft, Some((w, 2))).1 + 8.0;
+    }
     let now = speed_pc::now();
     let lines = state.seen.snap.lines.iter().filter(|l| l.there.is_some() && all.iter().any(|p| p.pid == l.pid)).count();
     y = facts(s, x, y, w, &[

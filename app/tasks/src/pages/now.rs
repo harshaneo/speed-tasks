@@ -86,7 +86,7 @@ fn part(s: &mut Scene, r: Rect, y: f32, part: Part) -> f32 {
         let last = part.values.iter().take(30).copied().fold(0.0, f32::max) / part.top;
         let words = s.p.words(&speed_window::wide(&part.now), BIG, None);
         if last > 0.6 {
-            s.p.fill(rect(r.x, y, words.w + 24.0, words.h + 10.0), s.c.ground);
+            s.p.round(rect(r.x + 6.0, y + 6.0, words.w + 12.0, words.h), 12.0, s.c.ground);
         }
         s.p.write(&words, r.x + 12.0, y + 5.0, s.c.ink);
         s.hear_words(rect(r.x, y, graph, TALL), &format!("{} now: {}", part.name, part.now));
@@ -122,7 +122,7 @@ pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
             let act = Act::Prog(*key);
             let line = rect(x, at, each, 32.0);
             if s.over == Some(act) {
-                s.p.fill(line, s.c.hover);
+                s.p.round(line, super::round_of(line), s.c.hover);
             }
             s.program(&p.path, x + 2.0, at + 5.0, 22.0);
             let value = words(*amount);

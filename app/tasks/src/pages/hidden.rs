@@ -123,8 +123,8 @@ fn virus(s: &mut Scene, state: &State, r: Rect, mut y: f32) -> f32 {
     // The field is never read out, and shows dots.
     let w = r.w.min(460.0);
     let field = rect(r.x, y, w - 118.0, TALL);
-    s.p.fill(field, s.c.paper);
-    s.p.frame(field, 2.0, if s.typing_in == Some(Act::Key) { s.c.hand } else { s.c.rest });
+    s.p.round(field, TALL / 2.0, s.c.paper);
+    s.p.ring(field, TALL / 2.0, 2.0, if s.typing_in == Some(Act::Key) { s.c.hand } else { s.c.rest });
     let paper = s.c.on_paper();
     let page = std::mem::replace(&mut s.c, paper);
     s.pen = s.c.ink;
@@ -183,7 +183,7 @@ pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
         let line = rect(r.x + 36.0, y, r.w - 36.0, 38.0);
         let long = s.put(line.x, y + 8.0, &format!("{what} is running. It lets somebody else see and control this PC."), PLAIN, s.c.ink, line.w);
         if s.over == Some(act) {
-            s.p.line(line.x, y + 32.0, long, 2.0, s.c.ink);
+            s.stripe(rect(line.x, y + 32.0, long, 2.0), s.c.ink);
         }
         s.spot(line, act);
         s.hear_button(line, act, format!("{what} is running"), false);
@@ -205,7 +205,7 @@ pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
             let act = Act::Prog(group_of(p));
             let long = s.put(r.x + 68.0, y + 8.0, &p.name, PLAIN, s.c.ink, r.w - 80.0 - w);
             if s.over == Some(act) {
-                s.p.line(r.x + 68.0, y + 32.0, long, 2.0, s.c.ink);
+                s.stripe(rect(r.x + 68.0, y + 32.0, long, 2.0), s.c.ink);
             }
             let at = rect(r.x + 36.0, y, long + 34.0, 38.0);
             s.show_focus(at, act, s.c.hand);

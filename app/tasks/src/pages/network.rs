@@ -212,13 +212,13 @@ fn graph(s: &mut Scene, state: &State, r: Rect, y: f32, all: &[Talk], columns: &
             let on = lit.is_none() || all.iter().any(|t| is_lit(t, lit, columns) && place(column, t) == n);
             let own = if column == 0 && !s.c.edges { COLOURS[n % COLOURS.len()] } else { s.c.hand };
             let (ground, ink) = if s.c.edges { (s.c.ground, s.c.ink) } else if on { (own, if own == 0xE0A800 || own == 0xF07800 { 0x10131A } else if own == s.c.hand { s.c.on } else { 0xFFFFFF }) } else { (s.c.panel, s.c.soft) };
-            s.p.fill(at, ground);
+            s.p.round(at, 12.0, ground);
             if s.c.edges || state.knot == Some((column as u8, k.key)) {
-                s.p.frame(at, 3.0, s.c.ink);
+                s.p.ring(at, 12.0, 3.0, s.c.ink);
             }
             let mut x = at.x + 10.0;
             if !k.path.is_empty() && plate > 130.0 {
-                s.p.fill(rect(at.x + 5.0, at.y + (at.h - 26.0) / 2.0, 26.0, 26.0), s.c.ground);
+                s.p.round(rect(at.x + 5.0, at.y + (at.h - 26.0) / 2.0, 26.0, 26.0), 8.0, s.c.ground);
                 s.program(&k.path, at.x + 7.0, at.y + (at.h - 22.0) / 2.0, 22.0);
                 x = at.x + 38.0;
             }
@@ -288,7 +288,7 @@ pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
             let act = Act::Line(t.prog, number(t.there));
             let line = rect(r.x, y, r.w, LINE);
             if s.over == Some(act) {
-                s.p.fill(line, s.c.hover);
+                s.p.round(line, super::round_of(line), s.c.hover);
             }
             s.program(&t.path, r.x + 6.0, y + 12.0, 26.0);
             let half = (r.w - 44.0) * 0.44;
@@ -332,7 +332,7 @@ pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
             if let Some(p) = prog {
                 let (act, line) = (Act::Prog(group_of(p)), rect(r.x, y, r.w, DOOR));
                 if s.over == Some(act) {
-                    s.p.fill(line, s.c.hover);
+                    s.p.round(line, super::round_of(line), s.c.hover);
                 }
                 s.show_focus(line, act, s.c.hand);
                 s.spot(line, act);

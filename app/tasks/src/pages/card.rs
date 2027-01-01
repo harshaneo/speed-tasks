@@ -104,7 +104,7 @@ pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
             let (rest, fill) = (s.c.rest, if value > made && which != 4 { 0xF07800 } else { s.c.hand });
             s.bar(rect(x0, y + 25.0, x1 - x0, 10.0), at(value), (rest, fill));
             if which != 4 {
-                s.p.fill(rect(x0 + (x1 - x0) * at(made).clamp(0.0, 1.0) - 1.5, y + 18.0, 3.0, 24.0), s.c.ink);
+                s.stripe_up(rect(x0 + (x1 - x0) * at(made).clamp(0.0, 1.0) - 1.5, y + 18.0, 3.0, 24.0), s.c.ink);
             }
         }
         if which == 4 && !automatic {

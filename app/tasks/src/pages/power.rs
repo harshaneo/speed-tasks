@@ -95,9 +95,9 @@ fn row(s: &mut Scene, r: Rect, y: f32, n: usize, value: Option<u32>) -> f32 {
     }
     let act = Act::DialMenu(n);
     let at = rect(r.right() - VALUE, y + 10.0, VALUE, 38.0);
-    s.p.fill(at, s.c.panel);
-    if s.over == Some(act) || s.c.edges {
-        s.p.frame(at, 2.0, s.c.hand);
+    s.p.round(at, 19.0, if s.over == Some(act) { crate::draw::mix(s.c.hand, s.c.panel, 0.16) } else { s.c.panel });
+    if s.c.edges {
+        s.p.ring(at, 19.0, 2.0, s.c.hand);
     }
     s.put(at.x + 12.0, at.y + 9.0, &in_words(dial, value), SMALL, s.c.ink, VALUE - 40.0);
     let (cx, cy) = (at.right() - 18.0, at.y + 19.0);

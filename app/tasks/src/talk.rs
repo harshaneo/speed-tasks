@@ -1,9 +1,12 @@
 //! Menus and questions, on top of everything else.
 
-use crate::draw::{BIG, Colours, GAP, PLAIN, Scene, TALL, ease, mix, number};
+use crate::draw::{SHEET, BIG, Colours, GAP, PLAIN, Scene, TALL, ease, mix, number};
 use crate::state::{Menu, State, TRIAL, Todo};
 use crate::{Act, Look};
 use speed_window::{Role, Thing, Words, rect, wide};
+
+/// How round a menu is.
+const MENU: f32 = 18.0;
 
 pub fn menu(s: &mut Scene, menu: &Menu, w: f32, h: f32) {
     let tall = TALL.min((h - 24.0) / menu.items.len().max(1) as f32).floor();
@@ -18,14 +21,15 @@ pub fn menu(s: &mut Scene, menu: &Menu, w: f32, h: f32) {
     let part = ease(menu.since, 0.13, s.motion);
     s.more |= part < 1.0;
     let shown = rect(r.x, if up { r.bottom() - mh * part } else { r.y }, mw, mh * part);
+    s.float(shown, MENU);
     s.p.clip(shown);
-    s.p.fill(r, s.c.ground);
+    s.slab(shown, MENU, s.c.ground);
     s.inside = s.hear(r, Some(Act::Menu), number("menu"), Thing { role: Role::Menu, name: "Menu".into(), ..Thing::default() });
     for (i, text) in texts.iter().enumerate() {
         let line = rect(r.x + 4.0, r.y + 4.0 + tall * i as f32, mw - 8.0, tall);
         let on = menu.on == Some(i);
         if on {
-            s.p.fill(line, s.c.hand);
+            s.p.round(line, 14f32.min(tall / 2.0), s.c.hand);
         }
         let ink = if on { s.c.on } else { s.c.ink };
         let item = &menu.items[i];
@@ -34,8 +38,8 @@ pub fn menu(s: &mut Scene, menu: &Menu, w: f32, h: f32) {
         }
         if let Todo::Look(look) = item.todo {
             let dab = rect(r.x + 16.0, line.y + (tall - 22.0) / 2.0, 22.0, 22.0);
-            s.p.fill(rect(dab.x - 2.0, dab.y - 2.0, 26.0, 26.0), s.c.paper);
-            s.p.fill(dab, match look {
+            s.p.round(rect(dab.x - 2.0, dab.y - 2.0, 26.0, 26.0), 9.0, s.c.paper);
+            s.p.round(dab, 7.0, match look {
                 Look::Night | Look::Dusk => Colours::look(look, false).ground,
                 Look::LightSky | Look::LightField | Look::LightEvening => mix(Colours::look(look, false).hand, 0xFFFFFF, 0.55),
                 look => Colours::look(look, false).band,
@@ -53,7 +57,7 @@ pub fn menu(s: &mut Scene, menu: &Menu, w: f32, h: f32) {
         if let Some(drawing) = item.sign {
             let at = rect(r.x + 16.0, line.y + (tall - 22.0) / 2.0, 22.0, 22.0);
             if on {
-                s.p.fill(rect(at.x - 4.0, at.y - 4.0, 30.0, 30.0), s.c.ground);
+                s.p.round(rect(at.x - 4.0, at.y - 4.0, 30.0, 30.0), 9.0, s.c.ground);
             }
             s.sign(drawing, at.x, at.y, 22.0, false);
         }
@@ -67,7 +71,6 @@ pub fn menu(s: &mut Scene, menu: &Menu, w: f32, h: f32) {
     }
     s.inside = 0;
     s.p.unclip();
-    s.p.frame(shown, 4.0, s.c.hand);
 }
 
 /// A question, or the twenty seconds in which new numbers of the graphics card have to be kept.
@@ -98,8 +101,8 @@ pub fn ask(s: &mut Scene, state: &State, w: f32, h: f32) {
     }
     let tall = 26.0 + head.h + 10.0 + text.h + 18.0 + TALL * lines as f32 + 20.0;
     let r = rect(((w - wide_as) / 2.0).round(), ((h - tall) / 2.0).max(8.0).round(), wide_as, tall);
-    s.p.fill(r, s.c.ground);
-    s.p.frame(r, 6.0, if s.c.edges { s.c.ink } else { s.c.sign });
+    s.float(r, SHEET);
+    s.slab(r, SHEET, s.c.ground);
     s.inside = s.hear(r, Some(Act::Talk), number("talk"), Thing { role: Role::Dialog, name: title, ..Thing::default() });
     s.p.write(&head, r.x + 28.0, r.y + 26.0, s.c.ink);
     let y = r.y + 26.0 + head.h + 10.0;

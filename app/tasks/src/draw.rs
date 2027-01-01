@@ -4,7 +4,7 @@ use crate::Act;
 use crate::Look;
 use crate::drawings::{self, Drawing};
 use crate::field::Field;
-use speed_window::{Colour, Contrast, Font, Paint, Picture, Rect, Role, Thing, Want, Words, rect, wide};
+use speed_window::{Cast, Colour, Contrast, Flows, Font, Outline, Paint, Picture, Rect, Role, Thing, Want, Words, rect, sky, wide};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::Instant;
@@ -21,11 +21,11 @@ pub const SMALL: Font = Font { size: 15.0, spacing: 0.0, line: 1.3 };
 /// For names that lead.
 
 /// The title of a page.
-pub const TITLE: Font = Font { size: 46.0, spacing: -0.02, line: 1.15 };
+pub const TITLE: Font = Font { size: 31.0, spacing: -0.02, line: 1.15 };
 /// A number that leads.
 pub const BIG: Font = Font { size: 30.0, spacing: 0.0, line: 1.2 };
 /// What stands over a group.
-pub const HEAD: Font = Font { size: 20.0, spacing: 0.0, line: 1.3 };
+pub const HEAD: Font = Font { size: 18.5, spacing: 0.0, line: 1.3 };
 
 #[derive(Clone, Copy)]
 pub struct Colours {
@@ -36,7 +36,6 @@ pub struct Colours {
     /// The top of the window, the words on it, and the row below it.
     pub band: Colour,
     pub on_band: Colour,
-    pub dim: Colour,
     /// The panel on the left and the line at the bottom.
     pub panel: Colour,
     /// What the mouse is on, and what is not filled of a bar.
@@ -56,24 +55,35 @@ pub struct Colours {
     pub paper: Colour,
     pub paper_ink: Colour,
     pub paper_soft: Colour,
+    /// What lies behind the whole window, from the back to the front. Words on it are `on_band`.
+    pub sky: [Colour; 5],
+    /// Glass over it, and how much of it there is: for the panel, for the bar at the top and what is known of a thing, and
+    /// for the buttons on those.
+    pub glass: (Colour, f32),
+    pub thin: (Colour, f32),
+    pub cap: (Colour, f32),
+    /// The light on the upper edge of glass, and the dark below what floats.
+    pub shine: f32,
+    pub cast: Colour,
     /// A contrast theme has too few colours to show the parts of the window by them, so they get lines.
     pub edges: bool,
 }
 
 const SKY: Colours = Colours {
-    ground: 0xFFFFFF, ink: 0x0B1F44, soft: 0x44587F, band: 0x1466F0, on_band: 0xFFFFFF, dim: 0x0D4FC4, panel: 0xD3E6FF, hover: 0xE8F1FF, rest: 0xC3D6F2,
+    ground: 0xFFFFFF, ink: 0x0B1F44, soft: 0x44587F, band: 0x1466F0, on_band: 0xFFFFFF, panel: 0xD3E6FF, hover: 0xE8F1FF, rest: 0xC3D6F2,
     hand: 0x1466F0, on: 0xFFFFFF, sign: 0xFFC61A, sign_ink: 0x0B1F44, glow: 0xFFC61A, mark: 0xFFC61A, paper: 0xFFFFFF, paper_ink: 0x0B1F44, paper_soft: 0x44587F, edges: false,
+    sky: [0x0A44C4, 0x0D50D4, 0x0B3AA8, 0x12A5F5, 0x082C86], glass: (0xEAF2FF, 0.84), thin: (0xFFFFFF, 0.18), cap: (0x051F6B, 0.62), shine: 0.55, cast: 0x04184A,
 };
-const FIELD: Colours = Colours { ink: 0x08301A, soft: 0x37604A, band: 0x0B7A3B, dim: 0x075C2B, panel: 0xD2F3D3, hover: 0xE6F8E6, rest: 0xB7DDBC, hand: 0x0B7A3B, sign_ink: 0x08301A, ..SKY };
-const EVENING: Colours = Colours { ink: 0x33070E, soft: 0x744048, band: 0xC8102E, dim: 0x9C0A21, panel: 0xFFDDD3, hover: 0xFFF0EB, rest: 0xEDC3B8, hand: 0xC8102E, sign_ink: 0x33070E, ..SKY };
+const FIELD: Colours = Colours { ink: 0x08301A, soft: 0x37604A, band: 0x0B7A3B, panel: 0xD2F3D3, hover: 0xE6F8E6, rest: 0xB7DDBC, hand: 0x0B7A3B, sign_ink: 0x08301A, sky: [0x096933, 0x076933, 0x085628, 0x3CC46A, 0x063F1D], glass: (0xEAF8EA, 0.84), cap: (0x04361A, 0.62), cast: 0x04260F, ..SKY };
+const EVENING: Colours = Colours { ink: 0x33070E, soft: 0x744048, band: 0xC8102E, panel: 0xFFDDD3, hover: 0xFFF0EB, rest: 0xEDC3B8, hand: 0xC8102E, sign_ink: 0x33070E, sky: [0xB00D28, 0xBC0F2B, 0x8E0A20, 0xFF7A3D, 0x6B0617], glass: (0xFFF0EB, 0.84), cap: (0x4F0511, 0.62), cast: 0x3A040C, ..SKY };
 /// For the dark, also when Windows is dark.
-const NIGHT: Colours = Colours { ground: 0x000000, ink: 0xFFFFFF, soft: 0xB4C7EC, panel: 0x0A2560, hover: 0x14264A, rest: 0x33507F, mark: 0x0D4FC4, ..SKY };
+const NIGHT: Colours = Colours { ground: 0x000000, ink: 0xFFFFFF, soft: 0xB4C7EC, panel: 0x0A2560, hover: 0x14264A, rest: 0x33507F, mark: 0x0D4FC4, sky: [0x071A4D, 0x0B2A78, 0x05123A, 0x1466F0, 0x030B24], glass: (0x0A1C47, 0.84), cap: (0x020B2A, 0.62), shine: 0.22, cast: 0x000000, ..SKY };
 /// The lighter ones: pale at the top with dark words on it. What is in your hand stays strong, so it is still seen at once.
-const LIGHT_SKY: Colours = Colours { band: 0xC2DDFF, on_band: 0x0B1F44, dim: 0xA4CBFF, panel: 0xECF4FF, hover: 0xF2F7FF, rest: 0xD3E4FB, glow: 0x0D4FC4, ..SKY };
-const LIGHT_FIELD: Colours = Colours { band: 0xC2EDC5, on_band: 0x08301A, dim: 0xA0DEA8, panel: 0xEEFAEE, hover: 0xF3FCF3, rest: 0xCFECD2, glow: 0x0B7A3B, ..FIELD };
-const LIGHT_EVENING: Colours = Colours { band: 0xFFD2CA, on_band: 0x33070E, dim: 0xFFB5AA, panel: 0xFFF2EE, hover: 0xFFF7F5, rest: 0xF8DAD2, glow: 0xC8102E, ..EVENING };
+const LIGHT_SKY: Colours = Colours { band: 0xC2DDFF, on_band: 0x0B1F44, panel: 0xECF4FF, hover: 0xF2F7FF, rest: 0xD3E4FB, glow: 0x0D4FC4, sky: [0xC2DDFF, 0xD3E6FF, 0xA4CBFF, 0x7CC4FF, 0x94BFF8], glass: (0xFFFFFF, 0.72), thin: (0xFFFFFF, 0.42), cap: (0xFFFFFF, 0.62), cast: 0x1F4C8F, ..SKY };
+const LIGHT_FIELD: Colours = Colours { band: 0xC2EDC5, on_band: 0x08301A, panel: 0xEEFAEE, hover: 0xF3FCF3, rest: 0xCFECD2, glow: 0x0B7A3B, sky: [0xC2EDC5, 0xD6F5D6, 0xA0DEA8, 0x7FD98F, 0x92D49C], glass: (0xFFFFFF, 0.72), thin: (0xFFFFFF, 0.42), cap: (0xFFFFFF, 0.62), cast: 0x1E5A31, ..FIELD };
+const LIGHT_EVENING: Colours = Colours { band: 0xFFD2CA, on_band: 0x33070E, panel: 0xFFF2EE, hover: 0xFFF7F5, rest: 0xF8DAD2, glow: 0xC8102E, sky: [0xFFD2CA, 0xFFE0D8, 0xFFB5AA, 0xFFC46B, 0xFFA89B], glass: (0xFFFFFF, 0.72), thin: (0xFFFFFF, 0.42), cap: (0xFFFFFF, 0.62), cast: 0x8A2B33, ..EVENING };
 /// Dark, but not black.
-const DUSK: Colours = Colours { ground: 0x17335F, soft: 0xC6D6F5, band: 0x2F6FD0, dim: 0x245AB0, panel: 0x23488A, hover: 0x234577, rest: 0x5478B4, ..NIGHT };
+const DUSK: Colours = Colours { ground: 0x17335F, soft: 0xC6D6F5, band: 0x2F6FD0, panel: 0x23488A, hover: 0x234577, rest: 0x5478B4, sky: [0x1F4E9C, 0x2557A8, 0x1B4488, 0x4A9BF0, 0x163A75], glass: (0x1D3F78, 0.84), cap: (0x0A1F47, 0.62), cast: 0x081630, ..NIGHT };
 
 impl Colours {
     pub fn look(look: Look, dark: bool) -> Colours {
@@ -94,9 +104,21 @@ impl Colours {
     pub fn of(theme: Contrast) -> Colours {
         let Contrast { ground, ink, chosen, chosen_ink } = theme;
         Colours {
-            ground, ink, soft: ink, band: ground, on_band: ink, dim: ground, panel: ground, hover: ground, rest: ground, hand: chosen, on: chosen_ink,
+            ground, ink, soft: ink, band: ground, on_band: ink, panel: ground, hover: ground, rest: ground, hand: chosen, on: chosen_ink,
             sign: chosen, sign_ink: chosen_ink, glow: chosen, mark: ground, paper: ground, paper_ink: ink, paper_soft: ink, edges: true,
+            sky: [ground; 5], glass: (ground, 1.0), thin: (ground, 1.0), cap: (ground, 1.0), shine: 0.0, cast: ground,
         }
+    }
+
+    /// The same, for words that stand on the sky, or on thin glass over it.
+    pub fn on_sky(self) -> Colours {
+        if self.edges { self } else { Colours { ink: self.on_band, soft: mix(self.on_band, self.sky[1], 0.86), ..self } }
+    }
+
+    /// The same, for what lies under the shape of what was picked: its words are light, and so is all else on it.
+    pub fn lit(self) -> Colours {
+        let over = |part| mix(self.on, self.hand, part);
+        Colours { ground: self.hand, ink: self.on, soft: self.on, panel: over(0.2), hover: over(0.2), rest: over(0.34), hand: self.on, on: self.hand, ..self }
     }
 
     /// The same, for what stands on paper.
@@ -154,24 +176,43 @@ pub struct Scene<'a, 'p> {
     pub room: Rect,
     pub wants: Vec<Want>,
     pub pictures: &'a speed_window::Pictures,
+    /// What flows from one place to the next.
+    pub flows: &'a mut Flows,
+    /// Only to be looked at: nothing drawn now can be pressed or heard.
+    pub mute: bool,
+    /// Buttons stand on the sky now, and not on a page.
+    pub on_sky: bool,
+    /// Everything that can be picked on this page, in its order, and where it is.
+    pub list: Vec<(u64, Rect)>,
+    /// The page as it is now. What flows on it does not come from another one.
+    pub place: u64,
+    /// A shape for what the mouse is on was drawn already.
+    pub in_rows: bool,
 }
 
 /// What is between two buttons, how tall one is, and what is around its words with and without a sign.
 pub const GAP: f32 = 8.0;
 pub const PLATE: f32 = 36.0;
-const SIGNED: f32 = 54.0;
-const UNSIGNED: f32 = 28.0;
+const SIGNED: f32 = 58.0;
+const UNSIGNED: f32 = 32.0;
+
+/// The air around the parts of the window, and how round the largest of them are.
+pub const AIR: f32 = 12.0;
+pub const SHEET: f32 = 22.0;
 
 impl Scene<'_, '_> {
     pub fn spot(&mut self, r: Rect, act: Act) {
         let r = r.within(self.room);
-        if r.w > 0.0 && r.h > 0.0 {
+        if r.w > 0.0 && r.h > 0.0 && !self.mute {
             self.spots.push((r, act));
         }
     }
 
     /// Puts something in the list of what there is to hear.
     pub fn hear(&mut self, r: Rect, act: Option<Act>, mut id: u64, thing: Thing) -> u64 {
+        if self.mute {
+            return 0;
+        }
         let place = r.within(self.room);
         // Two things may be called the same.
         while self.heard.iter().any(|h| h.1.id == id) {
@@ -199,7 +240,73 @@ impl Scene<'_, '_> {
 
     pub fn show_focus(&mut self, r: Rect, act: Act, ink: Colour) {
         if self.focus == Some(act) {
-            self.p.frame(r, 3.0, ink);
+            self.p.ring(r, 15f32.min(r.h / 2.0), 3.0, ink);
+        }
+    }
+
+    /// A level line with round ends.
+    pub fn stripe(&mut self, r: Rect, c: Colour) {
+        self.p.round(r, r.h / 2.0, c);
+    }
+
+    /// What is drawn from here on is so much paler. Gives what `faint` needs to end that.
+    pub fn fade(&mut self, part: f32) -> f32 {
+        let was = self.p.faint(1.0);
+        self.p.faint(was * part);
+        was
+    }
+
+    /// The same, standing.
+    pub fn stripe_up(&mut self, r: Rect, c: Colour) {
+        self.p.round(r, r.w / 2.0, c);
+    }
+
+    /// Where something is on its way to here. What belongs to another `place` does not come from there.
+    pub fn glide(&mut self, what: impl Hash, place: u64, to: Rect) -> Rect {
+        self.flows.go(number(what), place, to)
+    }
+
+    /// A solid place with round corners. Where colours cannot show it, it gets a line around it.
+    pub fn slab(&mut self, r: Rect, round: f32, c: Colour) {
+        self.p.round(r, round, c);
+        if self.c.edges {
+            self.p.ring(r, round, 2.0, self.c.ink);
+        }
+    }
+
+    /// The same of glass, with light on its upper edge.
+    pub fn pane(&mut self, r: Rect, round: f32, (c, part): (Colour, f32)) {
+        let was = self.fade(part);
+        self.p.round(r, round, c);
+        self.p.faint(was);
+        if self.c.edges {
+            self.p.ring(r, round, 2.0, self.c.ink);
+        } else if self.c.shine > 0.0 {
+            self.p.clip(rect(r.x, r.y, r.w, round * 0.55));
+            let was = self.fade(self.c.shine);
+            self.p.ring(r, round, 1.25, 0xFFFFFF);
+            self.p.faint(was);
+            self.p.unclip();
+        }
+    }
+
+    /// The dark below something that floats: close to it, and far around it.
+    pub fn float(&mut self, r: Rect, round: f32) {
+        if !self.c.edges {
+            for (blur, down, part) in [(6.0, 2.5, 0.22), (42.0, 17.0, 0.42)] {
+                self.p.cast(r, round, Cast { blur, down, colour: self.c.cast, part, inside: false });
+            }
+        }
+    }
+
+    /// Such a page, with whatever is on it drawn later.
+    pub fn sheet(&mut self, r: Rect) {
+        self.float(r, SHEET);
+        self.slab(r, SHEET, self.c.ground);
+        if !self.c.edges && self.c.ground == NIGHT.ground {
+            let was = self.fade(0.15);
+            self.p.ring(r, SHEET, 1.25, 0xFFFFFF);
+            self.p.faint(was);
         }
     }
 
@@ -237,9 +344,19 @@ impl Scene<'_, '_> {
         let down = if self.is_pressed(act) { 1.5 } else { 0.0 };
         let top = y + (h - words.h) / 2.0 + down;
         self.p.write(&words, x, top, self.pen);
-        if on || self.over == Some(act) {
-            let thick = if on { 3.0 } else { 2.0 };
-            self.p.line(x, top + words.baseline + 5.0 + thick, words.w, thick, self.pen);
+        let under = rect(x, top + words.baseline + 5.0, words.w, if on { 3.5 } else { 2.0 });
+        // The line below what was chosen goes over to what is chosen now.
+        let group = match act {
+            Act::Sort(_) | Act::Tree => Some(0),
+            Act::Which(_) => Some(1),
+            _ => None,
+        };
+        if on && let Some(group) = group {
+            let place = self.place;
+            let to = self.glide(("under", group), place, rect(under.x, 0.0, under.w, under.h));
+            self.stripe(rect(to.x, under.y, to.w, under.h), if self.c.edges { self.pen } else { self.c.hand });
+        } else if on || self.over == Some(act) {
+            self.stripe(under, self.pen);
         }
         let wide_as = words.w.max(44.0);
         let r = rect(x - (wide_as - words.w) / 2.0, y, wide_as, h);
@@ -262,23 +379,32 @@ impl Scene<'_, '_> {
         let words = self.p.words(&wide(text), PLAIN, Some((most - around, 1)));
         let r = rect(x, y + (h - PLATE) / 2.0, words.w + around, PLATE);
         let over = self.over == Some(act);
-        // On the panel it takes the colour of the page, and the other way round.
-        self.p.fill(r, if on { self.c.hand } else { self.c.panel });
-        if over || self.c.edges {
-            self.p.frame(r, if over { 3.0 } else { 2.0 }, if over && !on { self.c.hand } else { self.c.ink });
+        let ground = self.c.panel;
+        // It gives a little under the finger.
+        let shown = if self.pressed == Some(act) && over { rect(r.x + 2.0, r.y + 1.5, r.w - 4.0, r.h - 3.0) } else { r };
+        let on_sky = self.on_sky && !self.c.edges;
+        let ground = if on { self.c.hand } else if on_sky { self.c.cap.0 } else if over { mix(self.c.hand, ground, 0.16) } else { ground };
+        let was = self.fade(if on_sky && !on { if over { 0.9 } else { self.c.cap.1 } } else { 1.0 });
+        self.p.round(shown, PLATE / 2.0, ground);
+        self.p.faint(was);
+        if self.c.edges {
+            self.p.ring(shown, PLATE / 2.0, if over { 3.0 } else { 2.0 }, self.c.ink);
         }
-        let down = if self.is_pressed(act) { 1.5 } else { 0.0 };
-        let mut left = r.x + 14.0;
+        let mut left = r.x + 16.0;
         if let Some(sign) = sign {
-            let at = rect(r.x + 11.0, r.y + (PLATE - 20.0) / 2.0 + down, 20.0, 20.0);
-            if on {
-                self.p.fill(rect(at.x - 4.0, at.y - 4.0, 28.0, 28.0), self.c.ground);
+            let at = rect(r.x + 12.0, r.y + (PLATE - 20.0) / 2.0, 20.0, 20.0);
+            // Its colours need a light ground behind them.
+            if on || on_sky {
+                self.p.round(rect(at.x - 6.0, at.y - 4.0, 30.0, 28.0), 14.0, if on { self.c.ground } else { self.c.glass.0 });
             }
-            self.sign(sign, at.x, at.y, 20.0, false);
-            left = at.right() + 9.0;
+            self.sign(sign, at.x - if on || on_sky { 1.0 } else { 0.0 }, at.y, 20.0, false);
+            left = at.right() + 10.0;
         }
-        self.p.write(&words, left, r.y + (PLATE - words.h) / 2.0 + down, if on { self.c.on } else { self.c.ink });
-        self.show_focus(rect(r.x - 4.0, r.y - 4.0, r.w + 8.0, r.h + 8.0), act, self.c.ink);
+        let ink = if on { self.c.on } else if on_sky { self.c.on_band } else { self.c.ink };
+        self.p.write(&words, left, r.y + (PLATE - words.h) / 2.0, ink);
+        if self.focus == Some(act) {
+            self.p.ring(rect(r.x - 4.0, r.y - 4.0, r.w + 8.0, r.h + 8.0), PLATE / 2.0 + 4.0, 3.0, if on_sky { self.c.glow } else { self.c.ink });
+        }
         self.spot(rect(r.x, y, r.w, h), act);
         self.hear_button(r, act, text.into(), on);
         r.w
@@ -330,13 +456,20 @@ impl Scene<'_, '_> {
 
     /// How full something is.
     pub fn bar(&mut self, r: Rect, part: f32, (rest, fill): (Colour, Colour)) {
-        self.p.fill(r, rest);
+        let round = r.h / 2.0;
+        self.p.round(r, round, rest);
         if part > 0.0 {
-            self.p.fill(rect(r.x, r.y, (r.w * part.min(1.0)).max(2.0), r.h), fill);
+            // Even a little of it is a whole round end.
+            self.p.round(rect(r.x, r.y, (r.w * part.min(1.0)).max(r.h), r.h), round, fill);
         }
         if self.c.edges {
-            self.p.frame(r, 2.0, self.c.ink);
+            self.p.ring(r, round, 2.0, self.c.ink);
         }
+    }
+
+    /// The colour a program shines with, if its sign is there already.
+    pub fn glow(&self, path: &str) -> Option<Colour> {
+        [32, 48, 256].into_iter().find_map(|size| self.pictures.get(&Want { path: wide(path), time: 0, size, page: None }).flatten()).map(|p| p.glow())
     }
 
     /// The sign that Windows shows for a program, or our own until it is there.
@@ -362,19 +495,36 @@ impl Scene<'_, '_> {
 
     /// How something went over time, the newest on the right. `top` is what the whole height stands for.
     pub fn hills(&mut self, r: Rect, values: impl ExactSizeIterator<Item = f32>, all: usize, top: f32, ground: Colour, ink: Colour) {
-        self.p.fill(r, ground);
-        let (count, step) = (values.len(), r.w / (all.max(2) - 1) as f32);
-        if count > 1 {
-            let from = r.right() - (count - 1) as f32 * step;
-            let mut points = vec![[r.right(), r.bottom()], [from, r.bottom()]];
-            points.extend(values.enumerate().map(|(n, v)| [from + n as f32 * step, r.bottom() - ((v / top).clamp(0.0, 1.0) * r.h).max(1.5)]));
-            self.p.clip(r);
-            self.p.patch(&points, ink);
-            self.p.unclip();
-        }
+        let round = 14f32.min(r.h / 4.0);
+        self.p.round(r, round, ground);
+        self.curve(rect(r.x, r.y, r.w, r.h), values, all, top, ink, round);
         if self.c.edges {
-            self.p.frame(r, 2.0, self.c.ink);
+            self.p.ring(r, round, 2.0, self.c.ink);
         }
+    }
+
+    /// The curve alone, on whatever is there. `round` is how round the lower corners are.
+    pub fn curve(&mut self, r: Rect, values: impl ExactSizeIterator<Item = f32>, all: usize, top: f32, ink: Colour, round: f32) {
+        let (count, step) = (values.len(), r.w / (all.max(2) - 1) as f32);
+        if count < 2 {
+            return;
+        }
+        let from = r.right() - (count - 1) as f32 * step;
+        // Every point is a little like the ones beside it, so that one look at the PC is not a needle.
+        let raw: Vec<f32> = values.map(|v| (v / top).clamp(0.0, 1.0)).collect();
+        let near = |n: usize| (raw[n.saturating_sub(1)] + raw[n] * 2.0 + raw[(n + 1).min(count - 1)]) / 4.0;
+        let points: Vec<[f32; 2]> = (0..count).map(|n| [from + n as f32 * step, r.bottom() - (near(n) * r.h * 0.96).max(1.5)]).collect();
+        let slope = |n: usize| (points[(n + 1).min(count - 1)][1] - points[n.saturating_sub(1)][1]) / 6.0;
+        let low = r.bottom();
+        let mut line = if from <= r.x + 0.5 { Outline::at(from + round, low).round(from, low - round, true) } else { Outline::at(from, low) }.line(from, points[0][1].min(low - round));
+        for n in 1..count {
+            let (a, b) = (points[n - 1], points[n]);
+            line = line.curve([a[0] + step / 3.0, a[1] + slope(n - 1)], [b[0] - step / 3.0, b[1] - slope(n)], b);
+        }
+        line = line.line(r.right(), low - round).round(r.right() - round, low, false);
+        self.p.clip(r);
+        self.p.hill(&line, (r.y, low), ink, if self.c.edges { (1.0, 1.0) } else { (1.0, 0.62) });
+        self.p.unclip();
     }
 
     /// The marked part of words being typed, the words, and the mark where the next letter goes.
@@ -429,15 +579,80 @@ impl Scene<'_, '_> {
         if !more.is_empty() {
             self.say(x + wide_as + 10.0, y + 4.0, more, SMALL, self.c.soft, Some(((w - wide_as - 10.0).max(1.0), 1)));
         }
-        self.p.line(x, y + tall + 7.0, w, 3.0, if self.c.edges { self.c.ink } else { self.c.hand });
+        self.stripe(rect(x, y + tall + 7.0, w, 2.5), if self.c.edges { self.c.ink } else { self.c.hand });
         y + tall + 14.0
     }
 }
 
-/// The handle of a scroll bar.
+/// The handle of a scroll bar, and where it can be pressed.
 pub fn scroll_bar(s: &mut Scene, act: Act, x: f32, top: f32, tall: f32, press: Rect) {
-    let hover = s.over == Some(act) || s.pressed == Some(act);
+    let hover = s.over == Some(act) || s.is_pressed(act);
     let colour = if s.c.edges { s.c.ink } else if hover { s.c.hand } else { s.c.rest };
-    s.p.fill(rect(x - if hover { 1.0 } else { 0.0 }, top + 3.0, if hover { 10.0 } else { 8.0 }, tall - 6.0), colour);
+    let thick = if hover { 9.0 } else { 7.0 };
+    s.p.round(rect(x + 4.0 - thick / 2.0, top + 3.0, thick, tall - 6.0), thick / 2.0, colour);
     s.spot(press, act);
+}
+
+/// What is behind everything. It is drawn once, and then only shown.
+pub fn behind(s: &mut Scene, r: Rect, part: f32) {
+    if s.c.edges {
+        return s.p.fill(r, s.c.ground);
+    }
+    if s.p.aside_begin(1, number(s.c.sky), (r.w, r.h)) {
+        sky(s.p, r, &s.c.sky);
+        s.p.aside_end();
+    }
+    if s.p.has_aside(1) {
+        let was = s.fade(part);
+        s.p.show_aside(1, (r.x, r.y), r);
+        s.p.faint(was);
+    } else {
+        sky(s.p, r, &s.c.sky);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How well one colour can be read on the other. 4.5 is what small words need.
+    fn reads(a: Colour, b: Colour) -> f32 {
+        let light = |c: Colour| {
+            let one = |shift: u32| {
+                let v = ((c >> shift) & 255) as f32 / 255.0;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * one(16) + 0.7152 * one(8) + 0.0722 * one(0) + 0.05
+        };
+        (light(a) / light(b)).max(light(b) / light(a))
+    }
+
+    #[test]
+    fn all_words_can_be_read() {
+        for look in crate::Look::ALL {
+            let name = look.name();
+            let c = Colours::look(look, false);
+            assert!(reads(c.hand, c.on) >= 4.5 && c.hand != c.ground, "{name}, hand");
+            let paper = c.on_paper();
+            let all = [
+                ("page", c.ink, c.ground), ("soft", c.soft, c.ground), ("mouse on it", c.ink, c.hover), ("soft, mouse on it", c.soft, c.hover), ("panel", c.ink, c.panel), ("not now", c.soft, c.panel),
+                ("band", c.on_band, c.band), ("hand", c.on, c.hand), ("signpost", c.sign_ink, c.sign), ("mark", c.ink, c.mark),
+                ("paper", paper.ink, paper.ground), ("soft on paper", paper.soft, paper.ground), ("mark on paper", paper.ink, paper.mark),
+            ];
+            // On the sky, and on glass over it, wherever the bright shape is not.
+            for (n, sky) in c.sky.into_iter().enumerate().filter(|s| s.0 != 3) {
+                let (thin, cap) = (mix(c.thin.0, sky, c.thin.1), mix(c.cap.0, sky, c.cap.1));
+                for (what, ink, under) in [("sky", c.on_band, sky), ("thin glass", c.on_band, thin), ("button on the sky", c.on_band, cap), ("soft on the sky", c.on_sky().soft, sky)] {
+                    assert!(reads(ink, under) >= 4.5, "{name}, {what} {n}: {}", reads(ink, under));
+                }
+            }
+            for (n, sky) in c.sky.into_iter().enumerate() {
+                let glass = mix(c.glass.0, sky, c.glass.1);
+                assert!(reads(c.ink, glass) >= 4.5, "{name}, glass {n}: {}", reads(c.ink, glass));
+            }
+            for (what, ink, under) in all {
+                assert!(reads(ink, under) >= 4.5, "{name}, {what}: {}", reads(ink, under));
+            }
+        }
+    }
 }

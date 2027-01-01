@@ -9,13 +9,14 @@ mod kept;
 mod made_up;
 mod pages;
 mod panel;
+mod reel;
 mod say;
 mod state;
 mod talk;
 mod tools;
 mod watch;
 
-use draw::{CALM, Colours, PLAIN, SMALL, Scene, scroll_bar};
+use draw::{AIR, CALM, Colours, PLAIN, SMALL, Scene, scroll_bar};
 use drawings::{Drawing, sign};
 use field::Field;
 use speed_window::{App, Button, Event, Heard, Held, Part, Pictures, Pointer, Rect, Thing, Touch, Want, Window, contrast_wanted, copy_text, dark_wanted, key, motion_wanted, open_window, paste_text, rect};
@@ -169,13 +170,17 @@ pub enum Act {
     /// A connection: its program, and where it goes.
     Line(u64, u64),
     Fetch,
+
+    /// The reel as big as the page, or small again, and the one before or after.
+    Big,
+    Next(bool),
 }
 
 /// Below this the panel on the left becomes two rows above the page.
 const NARROW: f32 = 860.0;
 /// From here on there is room for the frame on the right.
-const WITH_SIDE: f32 = 1140.0;
-const STATUS: f32 = 44.0;
+const WITH_SIDE: f32 = 1180.0;
+const STATUS: f32 = 38.0;
 
 struct Tasks {
     window: Window,
@@ -203,6 +208,12 @@ struct Tasks {
     /// The page as it was drawn, and where on the handle it was taken.
     room: Rect,
     grip: f32,
+    reel: reel::Reel,
+    big: bool,
+    flows: speed_window::Flows,
+    last: Instant,
+    /// What is known of the picked one: where it is, how far it is scrolled, and how far it can be.
+    facts: (Rect, f32, f32),
 }
 
 impl Tasks {
@@ -211,7 +222,7 @@ impl Tasks {
         let look = state.wishes.get("look").and_then(|name| Look::ALL.into_iter().find(|l| l.name() == name)).unwrap_or_default();
         Tasks {
             window, state, look, pictures: Pictures::new(window.bell(), Box::new(|_: &[u16]| speed_window::Lies::OnDrive)), dark: dark_wanted(), motion: motion_wanted(), active: true, spots: Vec::new(), aloud: Heard::default(), aloud_acts: Vec::new(),
-            mouse: (-1.0, -1.0), over: None, pressed: None, focus: None, by_keys: false, typed: Instant::now(), folded: [false; 2], panel: (0.0, 0.0), scroll: 0.0, scroll_to: 0.0, most: 0.0, room: Rect::default(), grip: 0.0,
+            mouse: (-1.0, -1.0), over: None, pressed: None, focus: None, by_keys: false, typed: Instant::now(), folded: [false; 2], panel: (0.0, 0.0), scroll: 0.0, scroll_to: 0.0, most: 0.0, room: Rect::default(), grip: 0.0, reel: reel::Reel::default(), big: false, flows: speed_window::Flows::default(), last: Instant::now(), facts: (Rect::default(), 0.0, 0.0),
         }
     }
 
@@ -219,7 +230,7 @@ impl Tasks {
         let (x, y) = self.mouse;
         let over = self.spots.iter().rev().find(|s| s.0.has(x, y)).map(|s| s.1);
         // The list of programs stands still while the mouse is on it.
-        self.state.hold = self.state.menu.is_some() || self.room.has(x, y) && matches!(over, Some(Act::Prog(_) | Act::Open(_)));
+        self.state.hold = self.state.menu.is_some() || self.room.has(x, y) && matches!(over, Some(Act::Prog(_) | Act::Open(_))) || self.big || matches!(over, Some(Act::Big | Act::Next(_)));
         if over != self.over {
             self.over = over;
             self.window.redraw();
@@ -373,6 +384,8 @@ impl Tasks {
             self.state.menu = None;
         }
         match act {
+            Act::Big => self.turn_big(!self.big),
+            Act::Next(on) => self.reel_step(if on { 1 } else { -1 }),
             Act::Close => self.window.close(),
             Act::Maximise => self.window.maximise(),
             Act::Minimise => self.window.minimise(),
@@ -582,6 +595,15 @@ impl Tasks {
                 return self.typed_over();
             }
         }
+        let on_row = matches!(self.focus, None | Some(Act::Prog(_) | Act::Service(_) | Act::Start(_) | Act::Big));
+        match k {
+            key::ESCAPE | key::BACKSPACE if self.big => return self.turn_big(false),
+            key::LEFT | key::UP | key::PAGE_UP if self.big => return self.reel_step(-1),
+            key::RIGHT | key::DOWN | key::PAGE_DOWN if self.big => return self.reel_step(1),
+            key::HOME | key::END if self.big => return self.reel_step(if k == key::HOME { -1_000_000 } else { 1_000_000 }),
+            0x20 if on_row && (self.big || reel::picked(&self.state).is_some()) => return self.turn_big(!self.big),
+            _ => (),
+        }
         match k {
             key::TAB => self.next_focus(held.shift),
             key::ENTER => match self.focus {
@@ -660,57 +682,139 @@ impl App for Tasks {
         }
         let focus = self.focus.filter(|f| self.by_keys && self.active && !matches!(f, Act::Find | Act::Key));
         let all = rect(0.0, 0.0, w, h);
+        let step = self.last.elapsed().as_secs_f32().min(0.05);
+        self.last = Instant::now();
+        // From another page or another way to look at the list, nothing flows over.
+        let place = draw::number((self.state.page, self.state.tree, self.state.which, self.state.sort, !self.state.find.is_empty()));
+        let (mut flows, mut reel) = (std::mem::take(&mut self.flows), std::mem::take(&mut self.reel));
+        flows.begin(step, self.motion);
         let mut s = Scene {
             p: paint, c, pen: c.ink, spots: std::mem::take(&mut self.spots), heard: Vec::new(), inside: 0, over: self.over, focus, motion: self.motion, caret, typing_in: if types { self.focus } else { None }, more: moving, pressed: self.pressed, room: all, wants: Vec::<Want>::new(), pictures: &self.pictures,
+            flows: &mut flows, mute: false, on_sky: false, list: Vec::new(), place, in_rows: false,
         };
         s.spots.clear();
-        s.p.fill(all, s.c.ground);
+        draw::behind(&mut s, all, 1.0);
         let state = &self.state;
+        let picked = reel::picked(state);
+        let with_reel = reel::wanted(state.page);
+        self.big &= with_reel && !reel.list.is_empty();
+        reel.step(&mut s, picked, draw::number(state.page), self.big, self.mouse);
+        let m = reel.open.at.clamp(0.0, 1.0);
+        // How much of the page is there. It makes room for what is as big as the page.
+        let there = (1.0 - m * 1.7).clamp(0.0, 1.0);
+        let beside = w >= WITH_SIDE && with_reel;
+        if beside || m > 0.0 {
+            reel.shine(&mut s, state);
+        }
+        let before = reel.area;
         let top = tools::draw(&mut s, state, w, self.window.is_maximised());
-        let body = rect(0.0, top, w, (h - top - STATUS).max(0.0));
+        let narrow = w <= NARROW;
+        let mut body = rect(0.0, top, w, (h - top - STATUS).max(0.0));
         let jobs = panel::jobs(state);
-        let mut page = if w <= NARROW {
+        let (margin, left) = if narrow { (AIR / 2.0, AIR / 2.0) } else { (AIR, AIR + panel::WIDE) };
+        if narrow {
             let tall = panel::rows(&mut s, state, &jobs, body);
-            rect(0.0, body.y + tall, w, body.h - tall)
+            (body.y, body.h) = (body.y + tall, body.h - tall);
         } else {
-            let r = rect(0.0, body.y, panel::WIDE, body.h);
+            // Its glass goes on under the page.
+            s.float(rect(AIR, body.y, panel::WIDE, body.h), draw::SHEET);
+            s.pane(rect(AIR, body.y, panel::WIDE + panel::UNDER * there, body.h), draw::SHEET, c.glass);
+        }
+        let large = rect(left, body.y, w - margin - left, body.h);
+        let sheet = Rect { w: large.w - if beside { reel::WIDE + reel::BESIDE } else { 0.0 }, ..large };
+        if there > 0.0 {
+            let was = s.fade(there);
+            s.sheet(sheet);
+            s.p.faint(was);
+        }
+        if !narrow {
+            let r = rect(AIR, body.y, panel::WIDE, body.h);
             s.room = r;
-            s.p.clip(r);
-            panel::draw(&mut s, state, &jobs, r, self.folded, &mut self.panel);
-            s.p.unclip();
-            rect(panel::WIDE, body.y, w - panel::WIDE, body.h)
-        };
-        if w >= WITH_SIDE && pages::side::wanted(state) {
-            let side = rect(w - pages::side::WIDE, body.y, pages::side::WIDE, body.h);
-            page.w -= side.w;
-            s.room = side;
-            s.p.clip(side);
-            pages::side::draw(&mut s, state, side);
+            s.p.clip(rect(r.x, r.y + 2.0, r.w + 3.0, r.h - 4.0));
+            panel::draw(&mut s, state, &jobs, r, self.folded, &mut self.panel, there);
             s.p.unclip();
         }
-        s.room = page;
-        s.p.clip(page);
-        let edge = if w <= NARROW { 16.0 } else { draw::EDGE };
-        let inner = rect(page.x + edge, page.y + 20.0 - self.scroll, page.w - edge * 2.0 - 6.0, page.h);
-        let end = pages::draw(&mut s, state, inner);
-        s.p.unclip();
+        let page = rect(sheet.x, sheet.y + 8.0, sheet.w, (sheet.h - 16.0).max(0.0));
+        if there > 0.0 {
+            s.room = page;
+            s.p.clip(page);
+            // Nothing on it answers any more while it goes.
+            s.mute = self.big;
+            let was = s.fade(there);
+            let edge = if narrow { 16.0 } else { draw::EDGE };
+            let inner = rect(page.x + edge, page.y + 10.0 - self.scroll, page.w - edge * 2.0 - 6.0, page.h);
+            let end = pages::draw(&mut s, state, inner);
+            self.most = (end - (page.y - self.scroll) + 24.0 - page.h).max(0.0);
+            if self.most > 0.0 {
+                let (rail, high) = (page.y + 10.0, page.h - 20.0);
+                let long = (page.h / (page.h + self.most) * high).max(44.0);
+                let at = rail + (self.scroll / self.most).min(1.0) * (high - long);
+                scroll_bar(&mut s, Act::Bar, page.right() - 13.0, at, long, rect(page.right() - 16.0, page.y, 16.0, page.h));
+            }
+            s.p.faint(was);
+            s.p.unclip();
+            s.mute = false;
+            reel.list = std::mem::take(&mut s.list);
+        }
         self.room = page;
-        self.most = (end - (page.y - self.scroll) + 24.0 - page.h).max(0.0);
-        if self.most > 0.0 {
-            let long = (page.h / (page.h + self.most) * page.h).max(44.0);
-            let at = page.y + (self.scroll / self.most).min(1.0) * (page.h - long);
-            scroll_bar(&mut s, Act::Bar, page.right() - 11.0, at, long, rect(page.right() - 16.0, page.y, 16.0, page.h));
+        if !beside {
+            self.facts = Default::default();
+        }
+        if with_reel {
+            s.room = rect(0.0, large.y, w, large.h);
+            if m == 0.0 {
+                reel.from = reel.list.iter().find(|l| Some(l.0) == picked).map(|l| l.1);
+            }
+            let mut side = None;
+            if beside {
+                // The reel takes half of it at most, and what is known gets the rest.
+                let (x, high) = (w - margin - reel::WIDE, (large.h * 0.5).clamp(200.0, 460.0));
+                side = Some(rect(x, large.y, reel::WIDE, high));
+                let most = large.h - high - 15.0;
+                // How tall it has to be is known from the last time.
+                let facts = rect(x, large.y + high + 15.0, reel::WIDE, if self.facts.2 > 0.0 { self.facts.2.min(most) } else { most });
+                let turn = if let Some(n) = reel.list.iter().position(|l| Some(l.0) == picked) { n as f32 } else { -1.0 } - reel.turned.at;
+                if there > 0.0 && facts.h > 40.0 {
+                    let was = s.fade(there);
+                    s.mute = self.big;
+                    self.facts.1 = self.facts.1.clamp(0.0, (self.facts.2 - facts.h).max(0.0));
+                    let tall = pages::side::draw(&mut s, state, facts, self.facts.1, turn);
+                    s.more |= tall != self.facts.2;
+                    (self.facts.0, self.facts.2) = (facts, tall);
+                    s.mute = false;
+                    s.p.faint(was);
+                }
+            }
+            let mut room = large;
+            if self.big || m > 0.0 {
+                s.mute = !self.big;
+                let was = s.fade(((m - 0.35) / 0.65).clamp(0.0, 1.0));
+                room = reel::above(&mut s, &reel, state, large);
+                s.p.faint(was);
+                s.mute = false;
+            }
+            reel.place(side, room);
+            if beside || m > 0.0 {
+                s.p.clip(rect(0.0, reel.area.y - 6.0, w, large.bottom() - reel.area.y + 6.0));
+                reel.draw(&mut s, state);
+                s.p.unclip();
+            }
+            // Its light is drawn first, so it follows one picture later.
+            s.more |= before != reel.area;
         }
         s.room = all;
         status(&mut s, state, rect(0.0, h - STATUS, w, STATUS));
+        s.c = c;
         s.pen = s.c.ink;
         if let Some(menu) = &state.menu {
             talk::menu(&mut s, menu, w, h);
         }
         talk::ask(&mut s, state, w, h);
+        s.more |= s.flows.end();
 
         let (spots, heard, wants, more) = (std::mem::take(&mut s.spots), std::mem::take(&mut s.heard), std::mem::take(&mut s.wants), s.more);
         self.spots = spots;
+        (self.flows, self.reel) = (flows, reel);
         self.pictures.want(wants);
         self.keep_heard(heard);
         if self.scroll_to > self.most {
@@ -734,6 +838,9 @@ impl App for Tasks {
                     return;
                 }
                 self.mouse = (x, y);
+                if self.reel_move(x, y) {
+                    return;
+                }
                 if self.pressed == Some(Act::Bar) {
                     return self.drag_bar(y);
                 }
@@ -778,10 +885,15 @@ impl App for Tasks {
                     }
                     _ => (),
                 }
+                self.reel_down(x, y);
                 self.window.redraw();
             }
             Event::Up { x, y, .. } => {
                 self.mouse = (x, y);
+                if self.reel_up() {
+                    self.pressed = None;
+                    return self.hover();
+                }
                 let pressed = self.pressed.take();
                 self.hover();
                 self.window.redraw();
@@ -789,13 +901,22 @@ impl App for Tasks {
                     self.act(act);
                 }
             }
-            Event::Lost => self.pressed = None,
+            Event::Lost => {
+                self.pressed = None;
+                self.reel_up();
+            }
             Event::Wheel { x, y, by, .. } => {
                 if self.state.menu.is_some() || self.state.ask.is_some() {
                     return;
                 }
-                let by = -by * 90.0;
-                if x < panel::WIDE && !self.room.has(x, y) && self.panel.1 > 0.0 {
+                if self.reel_wheel(by) {
+                    return;
+                }
+                let by = by * 90.0;
+                if self.facts.0.has(x, y) && !self.big && self.facts.2 > self.facts.0.h {
+                    self.facts.1 += by;
+                    self.window.redraw();
+                } else if x < panel::WIDE + AIR && !self.room.has(x, y) && self.panel.1 > 0.0 {
                     self.panel.0 = (self.panel.0 + by).clamp(0.0, self.panel.1);
                     self.window.redraw();
                 } else {
@@ -809,7 +930,7 @@ impl App for Tasks {
                     return;
                 }
                 let on_button = !matches!(self.focus, None | Some(Act::Find | Act::Key));
-                if c == 32 && on_button && self.by_keys {
+                if c == 32 && (on_button && self.by_keys || self.focus != Some(Act::Find) && reel::picked(&self.state).is_some()) {
                     return;
                 }
                 if on_button || self.focus.is_none() {
@@ -889,14 +1010,12 @@ impl App for Tasks {
 
 /// The line at the bottom: how the PC is doing, or what just happened.
 fn status(s: &mut Scene, state: &State, r: Rect) {
-    s.p.fill(r, s.c.panel);
-    if s.c.edges {
-        s.p.fill(rect(r.x, r.y, r.w, 2.0), s.c.ink);
-    }
-    let mut right = r.right() - 16.0;
+    s.c = s.c.on_sky();
+    let mut right = r.right() - AIR - 12.0;
+    let left = AIR + 12.0;
     s.pen = s.c.ink;
     if state.admin {
-        s.put_right(right, r.y + 12.0, "Administrator", SMALL, s.c.soft);
+        s.put_right(right, r.y + 9.0, "Administrator", SMALL, s.c.soft);
         right -= 120.0;
     } else if r.w > 700.0 {
         let words = "Restart as administrator";
@@ -904,24 +1023,24 @@ fn status(s: &mut Scene, state: &State, r: Rect) {
         right -= w;
         s.button(right, r.y, STATUS, words, Act::Admin, false, 300.0);
         right -= 30.0;
-        s.sign(sign::ADMIN, right, r.y + 11.0, 22.0, false);
+        s.sign(sign::ADMIN, right, r.y + 8.0, 22.0, false);
         right -= 24.0;
     }
-    let y = r.y + 11.0;
+    let y = r.y + 8.0;
     let new = state.news.as_ref().filter(|n| n.2.elapsed().as_secs() < 8);
     if let Some((words, good, _)) = new {
-        s.shape_sign(if *good { drawings::verdict::GOOD } else { drawings::verdict::BAD }, 18.0, r.y + 11.0, 22.0);
-        s.say(50.0, y, words, PLAIN, s.c.ink, Some((right - 50.0, 1)));
+        s.shape_sign(if *good { drawings::verdict::GOOD } else { drawings::verdict::BAD }, left, r.y + 8.0, 22.0);
+        s.say(left + 32.0, y, words, PLAIN, s.c.ink, Some((right - left - 32.0, 1)));
         return;
     }
     let snap = &state.seen.snap;
     if snap.progs.is_empty() {
-        s.say(18.0, y, "Taking a first look at this PC.", PLAIN, s.c.soft, Some((right - 20.0, 1)));
+        s.say(left, y, "Taking a first look at this PC.", PLAIN, s.c.soft, Some((right - left - 4.0, 1)));
         return;
     }
     let memory = &snap.gauges.memory;
     let words = format!("{}   ·   Processor {}   ·   Memory {} of {}   ·   On for {}", say::many(snap.progs.len(), "program"), say::percent(snap.gauges.busy), say::size((memory.total - memory.free) as f64), say::size(memory.total as f64), say::long(snap.gauges.up / 1000));
-    s.say(18.0, y, &words, PLAIN, s.c.ink, Some((right - 20.0, 1)));
+    s.say(left, y, &words, PLAIN, s.c.ink, Some((right - left - 4.0, 1)));
 }
 
 /// What the field at the top looks through on this page.
@@ -965,7 +1084,7 @@ fn main() {
                 since.elapsed().as_secs() < 25
             });
         });
-        open_window("Speed Tasks", [1240.0, 900.0], [480.0, 420.0], |window| {
+        open_window("Speed Tasks", [1600.0, 1000.0], [480.0, 420.0], |window| {
             let mut tasks = Tasks::new(window, Page::Games);
             tasks.state.plate.store(true, std::sync::atomic::Ordering::Relaxed);
             tasks.state.count_frames();
@@ -975,7 +1094,7 @@ fn main() {
         speed_window::leave()
     }
     let page = words.iter().position(|w| w == "--page").and_then(|n| words.get(n + 1)).and_then(|w| Page::ALL.into_iter().find(|p| p.word() == w)).unwrap_or(Page::Now);
-    open_window("Speed Tasks", [1240.0, 900.0], [480.0, 420.0], |window| Box::new(Tasks::new(window, page)));
+    open_window("Speed Tasks", [1600.0, 1000.0], [480.0, 420.0], |window| Box::new(Tasks::new(window, page)));
     speed_pc::frames::end();
     speed_window::leave()
 }

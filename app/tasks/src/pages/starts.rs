@@ -1,6 +1,6 @@
 //! Everything that starts without being asked: at sign-in, at a time, or when something happens.
 
-use super::{asked, fits, row, switch, tabs, title, visible};
+use super::{asked, fits, row, switch, tabs, title};
 use crate::draw::{PLAIN, SMALL, Scene};
 use crate::drawings::{self, sign};
 use crate::state::{State, id_of};
@@ -46,6 +46,7 @@ pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
     let which = state.which[1];
     let mut y = tabs(s, r.x, y - 8.0, &[(format!("Not from Microsoft {own}"), Act::Which(0), which == 0), (format!("All {}", all.len()), Act::Which(1), which == 1)]) + 6.0;
     let parts: [(&str, &str, fn(&Entry) -> bool); 3] = [("When you sign in", "in the startup list", |e| e.from != From::Task), ("Tasks with the start of Windows", "planned", |e| e.from == From::Task && e.early), ("Tasks at a time, or when something happens", "planned", |e| e.from == From::Task && !e.early)];
+    let (mut places, mut shown) = (Vec::new(), Vec::new());
     for (name, more, is) in parts {
         let list: Vec<&Entry> = all.iter().filter(|e| is(e) && if words.is_empty() { which == 1 || !state.from_microsoft(e) } else { fits(&words, &[&e.name, &e.author, &e.command, &e.id]) }).collect();
         if list.is_empty() {
@@ -53,15 +54,19 @@ pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
         }
         y = s.head(r.x, y, r.w, name, &format!("{} {more}", list.len()));
         for e in list {
-            if visible(s, y, ROW) {
-                draw_row(s, state, rect(r.x, y, r.w, ROW), e);
-            }
+            places.push((id_of(e), rect(r.x, y, r.w, ROW)));
+            shown.push(e);
             y += ROW;
             if state.start == Some(id_of(e)) {
                 y = super::side::below(s, state, r, y);
             }
         }
         y += 22.0;
+    }
+    super::rows(s, &places, state.start, Act::Start, &|s, n, at| draw_row(s, state, at, shown[n]));
+    s.list = places;
+    if shown.is_empty() && !words.is_empty() {
+        y = super::nothing(s, r, y + 12.0, "Nothing that starts is called that.");
     }
     y
 }

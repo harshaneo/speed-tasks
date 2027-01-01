@@ -23,7 +23,7 @@ use crate::watch::What;
 use crate::{Act, Page};
 use speed_pc::deeds::Deed;
 use speed_pc::safety::Verdict;
-use speed_window::{Colour, Rect, rect, wide};
+use speed_window::{Cast, Colour, Rect, rect, wide};
 
 /// Draws the page. `r` is where it starts, moved up by how far it was scrolled. Gives where it ends.
 pub fn draw(s: &mut Scene, state: &State, r: Rect) -> f32 {
@@ -56,9 +56,16 @@ fn found(s: &mut Scene, state: &State, r: Rect) -> f32 {
     y = starts::found(s, state, r, y);
     y = tweaks::found(s, state, r, y);
     if y == start {
-        y += s.say(r.x, y, "Nothing here is called that.", PLAIN, s.c.soft, Some((r.w, 2))).1;
+        y = nothing(s, r, y, "Nothing here is called that.");
     }
     y
+}
+
+/// Nothing was found, and the way back to everything.
+pub fn nothing(s: &mut Scene, r: Rect, y: f32, words: &str) -> f32 {
+    let end = y + s.say(r.x, y, words, PLAIN, s.c.soft, Some((r.w, 2))).1 + 6.0;
+    s.plate(r.x, end, TALL, "Show everything again", Some(crate::drawings::sign::UNDO), Act::Wipe, false, r.w);
+    end + TALL
 }
 
 /// What was typed, without big letters.
@@ -72,10 +79,10 @@ pub fn fits(asked: &str, texts: &[&str]) -> bool {
 
 pub fn title(s: &mut Scene, r: Rect, drawing: Drawing, title: &str, sentence: &str) -> f32 {
     let small = r.w < 520.0;
-    let size = if small { 52.0 } else { 76.0 };
-    let font = if small { speed_window::Font { size: 32.0, ..TITLE } } else { TITLE };
-    s.shape64(drawing, r.x, r.y + 2.0, size);
-    let x = r.x + size + 20.0;
+    let size = if small { 44.0 } else { 52.0 };
+    let font = if small { speed_window::Font { size: 26.0, ..TITLE } } else { TITLE };
+    s.shape64(drawing, r.x, r.y, size);
+    let x = r.x + size + 16.0;
     let (_, tall) = s.say(x, r.y - 4.0, title, font, s.c.ink, Some((r.right() - x, 1)));
     let (_, more) = s.say(x, r.y - 4.0 + tall, sentence, PLAIN, s.c.ink, Some((r.right() - x, 3)));
     (r.y - 4.0 + tall + more).max(r.y + size) + 20.0
@@ -86,37 +93,88 @@ pub fn visible(s: &Scene, y: f32, h: f32) -> bool {
     y + h > s.room.y && y < s.room.bottom()
 }
 
-/// What lies behind a row: paler when the mouse is on it, and a mark at its side when it was picked.
-pub fn row(s: &mut Scene, r: Rect, act: Act, picked: bool, name: String) {
-    if s.over == Some(act) {
-        s.p.fill(r, s.c.hover);
+/// How round the shape behind a row is.
+pub fn round_of(r: Rect) -> f32 {
+    17f32.min(r.h / 2.0)
+}
+
+/// The lines of a list, each with its number and its place. One shape lies behind the one that was picked. It goes over to
+/// the next one, and words are light exactly where it is.
+pub fn rows(s: &mut Scene, lines: &[(u64, Rect)], picked: Option<u64>, act: fn(u64) -> Act, draw: &dyn Fn(&mut Scene, usize, Rect)) {
+    let Some(first) = lines.first().map(|l| l.1) else { return };
+    let (room, place) = (s.room, s.place);
+    let base = (first.x, first.y);
+    // Measured from the first line, so that it does not lag behind while the page is scrolled.
+    let inside = |r: Rect| rect(r.x - base.0, r.y - base.1, r.w, r.h);
+    let outside = |r: Rect| rect(r.x + base.0, r.y + base.1, r.w, r.h);
+    let list = act(0);
+    if let Some(&(_, r)) = s.over.and_then(|over| lines.iter().find(|l| act(l.0) == over)).filter(|l| Some(l.0) != picked) {
+        let r = outside(s.glide(("over", list), place, inside(r)));
+        s.p.round(r, round_of(r), s.c.hover);
         if s.c.edges {
-            s.p.frame(r, 1.0, s.c.ink);
+            s.p.ring(r, round_of(r), 2.0, s.c.ink);
         }
     }
-    if picked {
-        s.p.fill(rect(r.x, r.y + 3.0, 5.0, r.h - 6.0), s.c.hand);
+    s.in_rows = true;
+    for (n, (_, r)) in lines.iter().enumerate().filter(|(_, l)| l.1.bottom() > room.y && l.1.y < room.bottom()) {
+        draw(s, n, *r);
     }
-    s.show_focus(r, act, s.c.hand);
+    if let Some(&(_, goal)) = lines.iter().find(|l| Some(l.0) == picked) {
+        let r = outside(s.glide(("picked", list), place, inside(goal)));
+        if r.bottom() > room.y - 40.0 && r.y < room.bottom() + 40.0 {
+            if !s.c.edges {
+                s.p.cast(r, round_of(r), Cast { blur: 20.0, down: 8.0, colour: s.c.hand, part: 0.42, inside: false });
+                s.p.cast(r, round_of(r), Cast { blur: 5.0, down: 2.5, colour: s.c.paper_ink, part: 0.25, inside: false });
+            }
+            s.p.round(r, round_of(r), s.c.hand);
+            s.p.clip(r);
+            let (mute, page, pen) = (std::mem::replace(&mut s.mute, true), s.c, s.pen);
+            s.c = page.lit();
+            s.pen = s.c.ink;
+            for (n, (_, at)) in lines.iter().enumerate().filter(|(_, l)| l.1.y < r.bottom() && l.1.bottom() > r.y) {
+                draw(s, n, *at);
+            }
+            (s.mute, s.c, s.pen) = (mute, page, pen);
+            s.p.unclip();
+        }
+    }
+    s.in_rows = false;
+}
+
+/// A row that can be pressed. Outside of a list it has a shape of its own behind it.
+pub fn row(s: &mut Scene, r: Rect, act: Act, picked: bool, name: String) {
+    if !s.in_rows && s.over == Some(act) {
+        s.p.round(r, round_of(r), s.c.hover);
+        if s.c.edges {
+            s.p.ring(r, round_of(r), 2.0, s.c.ink);
+        }
+    }
+    if !s.in_rows && picked {
+        s.p.round(rect(r.x + 1.0, r.y + 8.0, 5.0, r.h - 16.0), 2.5, s.c.hand);
+    }
+    s.show_focus(r, act, if picked && s.in_rows { s.c.glow } else { s.c.hand });
     s.spot(r, act);
     s.hear_button(r, act, name, picked);
 }
 
-/// On or off, as a switch on a wall: the knob is where it is.
+/// On or off, as a switch on a wall: the knob is where it is, and slides over when it is pressed.
 pub fn switch(s: &mut Scene, right: f32, y: f32, h: f32, on: Option<bool>, act: Act, name: &str) -> f32 {
-    const W: f32 = 54.0;
+    const W: f32 = 52.0;
     const H: f32 = 28.0;
     let r = rect(right - W, y + (h - H) / 2.0, W, H);
-    let fill = if on == Some(true) { s.c.hand } else { s.c.rest };
-    s.p.fill(r, fill);
+    let place = s.place;
+    let knob = s.glide(("knob", act, s.mute), place, rect(match on { Some(true) => W - 25.0, Some(false) => 3.0, None => (W - 22.0) / 2.0 }, 0.0, 22.0, 22.0));
+    // The colour goes along with the knob.
+    let part = if on.is_none() { 0.0 } else { ((knob.x - 3.0) / (W - 28.0)).clamp(0.0, 1.0) };
+    s.p.round(r, H / 2.0, crate::draw::mix(s.c.hand, s.c.rest, part));
     let over = s.over == Some(act);
     if over || s.c.edges {
-        s.p.frame(r, 2.0, s.c.ink);
+        s.p.ring(r, H / 2.0, 2.0, s.c.ink);
     }
-    let knob = match on { Some(true) => r.right() - 25.0, Some(false) => r.x + 3.0, None => r.x + 16.0 };
-    s.p.fill(rect(knob, r.y + 3.0, 22.0, H - 6.0), if on == Some(true) { s.c.on } else { s.c.ground });
+    let knob = rect(r.x + knob.x, r.y + 3.0, knob.w, 22.0);
+    s.p.round(knob, 11.0, crate::draw::mix(s.c.on, s.c.ground, part));
     if s.c.edges {
-        s.p.frame(rect(knob, r.y + 3.0, 22.0, H - 6.0), 2.0, if on == Some(true) { s.c.on } else { s.c.ink });
+        s.p.ring(knob, 11.0, 2.0, if on == Some(true) { s.c.on } else { s.c.ink });
     }
     s.show_focus(rect(r.x - 4.0, r.y - 4.0, W + 8.0, H + 8.0), act, s.c.ink);
     s.spot(rect(r.x - 8.0, y, W + 16.0, h), act);
@@ -133,14 +191,14 @@ pub fn stepper(s: &mut Scene, right: f32, y: f32, h: f32, value: &str, less: Opt
     for (x, act, up) in [(left, less, false), (right - EACH, more, true)] {
         let r = rect(x, y + (h - 36.0) / 2.0, EACH, 36.0);
         let over = act.is_some() && s.over == act;
-        s.p.fill(r, s.c.panel);
-        if over || s.c.edges {
-            s.p.frame(r, if over { 3.0 } else { 2.0 }, s.c.hand);
+        s.p.round(r, 18.0, if over { crate::draw::mix(s.c.hand, s.c.panel, 0.16) } else { s.c.panel });
+        if s.c.edges {
+            s.p.ring(r, 18.0, if over { 3.0 } else { 2.0 }, s.c.hand);
         }
         let ink = if act.is_some() { s.c.ink } else { crate::draw::mix(s.c.ink, s.c.panel, 0.3) };
-        s.p.fill(rect(x + 12.0, r.y + 16.0, 16.0, 4.0), ink);
+        s.p.round(rect(x + 12.5, r.y + 16.5, 15.0, 3.0), 1.5, ink);
         if up {
-            s.p.fill(rect(x + 18.0, r.y + 10.0, 4.0, 16.0), ink);
+            s.p.round(rect(x + 18.5, r.y + 10.5, 3.0, 15.0), 1.5, ink);
         }
         if let Some(act) = act {
             s.show_focus(rect(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0), act, s.c.ink);

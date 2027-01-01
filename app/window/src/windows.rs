@@ -254,6 +254,9 @@ macro_rules! call {
 #[path = "reader/windows.rs"]
 mod reader;
 
+#[path = "soft/windows.rs"]
+mod soft;
+
 #[path = "photo/windows.rs"]
 mod photo;
 pub use photo::{picture_about, picture_as, picture_seen, picture_small, many_pictures};
@@ -569,6 +572,9 @@ struct Target {
     pictures: HashMap<u64, Shared>,
     /// How much room they take.
     bytes: usize,
+    /// The screens beside the window, by their names, and the shadows.
+    asides: HashMap<u32, soft::Aside>,
+    shades: HashMap<[u32; 6], soft::Shade>,
 }
 
 /// The graphics card takes longer to start than everything else together. So the first pictures are made without it, and
@@ -669,7 +675,7 @@ fn make_target(factory: &Shared, window: Handle, size: [u32; 2], kind: i32) -> O
         let result = call!(factory.0, 14, (*const TargetSettings, *const WindowSettings, *mut Object) -> i32, &settings, &window, &mut target);
         let target = Shared::take(result, target)?;
         let result = call!(target.0, 8, (*const [f32; 4], *const c_void, *mut Object) -> i32, &colour(0), null(), &mut brush);
-        Some(Target { brush: Shared::take(result, brush)?, target, pictures: HashMap::new(), bytes: 0 })
+        Some(Target { brush: Shared::take(result, brush)?, target, pictures: HashMap::new(), bytes: 0, asides: HashMap::new(), shades: HashMap::new() })
     }
 }
 
@@ -808,8 +814,9 @@ impl Drawer {
             let last = self.frames - 1;
             self.known.borrow_mut().retain(|_, it| it.seen >= last);
         }
-        let mut paint = Paint { drawer: self, scale, size: [size[0] as f32, size[1] as f32], clips: Vec::new(), turned: LEVEL };
+        let mut paint = Paint { drawer: self, scale, size: [size[0] as f32, size[1] as f32], clips: Vec::new(), turned: LEVEL, part: 1.0, outer: None };
         let more = app.draw(&mut paint);
+        paint.aside_end();
         debug_assert!(paint.clips.is_empty());
         // SAFETY: as above. The two nulls say we do not need to know where it went wrong.
         let result = unsafe { call!(object, 49, (*mut u64, *mut u64) -> i32, null_mut(), null_mut()) };
@@ -837,7 +844,10 @@ impl Drawer {
     }
 
     fn make_shape(&self, path: &str, scale: [f32; 2], sharp: bool) -> Option<Shared> {
-        let steps = shape::read(path)?;
+        self.make_steps(&shape::read(path)?, scale, sharp)
+    }
+
+    fn make_steps(&self, steps: &[Step], scale: [f32; 2], sharp: bool) -> Option<Shared> {
         let at = |p: [f32; 2]| {
             let p = [p[0] * scale[0], p[1] * scale[1]];
             if sharp { p.map(f32::round) } else { p }
@@ -848,7 +858,7 @@ impl Drawer {
             let shape = Shared::take(call!(self.factory.0, 10, (*mut Object) -> i32, &mut shape), shape)?;
             let sink = Shared::take(call!(shape.0, 17, (*mut Object) -> i32, &mut sink), sink)?;
             let mut open = false;
-            for step in steps {
+            for &step in steps {
                 match step {
                     Step::Start(p) => {
                         if open {
@@ -858,6 +868,7 @@ impl Drawer {
                         open = true;
                     }
                     Step::Line(p) => call!(sink.0, 10, ([f32; 2]), at(p)),
+                    Step::Curve(a, b, to) => call!(sink.0, 11, (*const [[f32; 2]; 3]), &[at(a), at(b), at(to)]),
                     Step::Arc { to, radius, large, clockwise } => {
                         let arc = ArcSegment { to: at(to), radius: [radius[0] * scale[0], radius[1] * scale[1]], turned: 0.0, clockwise: clockwise as i32, large: large as i32 };
                         call!(sink.0, 14, (*const ArcSegment), &arc);
@@ -889,6 +900,9 @@ pub struct Paint<'a> {
     clips: Vec<Rect>,
     /// How everything is turned right now.
     turned: [f32; 6],
+    /// How solid everything is right now.
+    part: f32,
+    outer: Option<soft::Outer>,
 }
 
 impl Paint<'_> {
@@ -917,8 +931,9 @@ impl Paint<'_> {
 
     fn brush(&self, c: Colour) -> Object {
         let brush = self.drawer.target.as_ref().map_or(null_mut(), |t| t.brush.0);
+        let [red, green, blue, _] = colour(c);
         // SAFETY: a frame is only drawn with a target and its brush in place.
-        unsafe { call!(brush, 8, (*const [f32; 4]), &colour(c)) };
+        unsafe { call!(brush, 8, (*const [f32; 4]), &[red, green, blue, self.part]) };
         brush
     }
 
@@ -1077,10 +1092,9 @@ impl Paint<'_> {
         self.moved([0.0, 0.0]);
     }
 
-    /// Fills `to` with the picture; what sticks out at two sides is left away.
-    pub fn picture(&mut self, picture: &Picture, to: Rect) {
-        let to = self.dots(to);
-        let Some(target) = &mut self.drawer.target else { return };
+    /// The picture as the target knows it. It is handed over once.
+    fn bitmap(&mut self, picture: &Picture) -> Option<Object> {
+        let target = self.drawer.target.as_mut()?;
         if target.pictures.len() > 600 || target.bytes > 256 << 20 {
             target.pictures.clear();
             target.bytes = 0;
@@ -1093,17 +1107,24 @@ impl Paint<'_> {
                 let mut bitmap = null_mut();
                 // SAFETY: the dots are width * 4 bytes for every row, checked when the picture was made.
                 let result = unsafe { call!(object, 4, ([u32; 2], *const u8, u32, *const c_void, *mut Object) -> i32, [picture.width, picture.height], picture.dots.as_ptr(), picture.width * 4, (&raw const settings).cast(), &mut bitmap) };
-                let Some(bitmap) = Shared::take(result, bitmap) else { return };
+                let bitmap = Shared::take(result, bitmap)?;
                 target.bytes += picture.dots.len();
                 target.pictures.entry(picture.id).or_insert(bitmap).0
             }
         };
+        Some(bitmap)
+    }
+
+    /// Fills `to` with the picture; what sticks out at two sides is left away.
+    pub fn picture(&mut self, picture: &Picture, to: Rect) {
+        let to = self.dots(to);
+        let (object, Some(bitmap)) = (self.target(), self.bitmap(picture)) else { return };
         let (w, h) = (picture.width as f32, picture.height as f32);
         let fit = ((to.right - to.left) / w).max((to.bottom - to.top) / h);
         let (cut_w, cut_h) = ((to.right - to.left) / fit, (to.bottom - to.top) / fit);
         let from = Box4 { left: (w - cut_w) / 2.0, top: (h - cut_h) / 2.0, right: (w + cut_w) / 2.0, bottom: (h + cut_h) / 2.0 };
         // SAFETY: both are alive during a frame. 1 is "smooth between dots".
-        unsafe { call!(object, 26, (Object, *const Box4<f32>, f32, i32, *const Box4<f32>), bitmap, &to, 1.0, 1, &from) };
+        unsafe { call!(object, 26, (Object, *const Box4<f32>, f32, i32, *const Box4<f32>), bitmap, &to, self.part, 1, &from) };
     }
 
     /// Measures words. They wrap at `width`, and after `lines` lines they end in dots. No limit means one endless line.
@@ -1760,6 +1781,9 @@ fn made_up(name: &str) -> Option<String> {
     if cfg!(debug_assertions) { std::env::var(name).ok() } else { None }
 }
 
+/// All sizes in our apps were once chosen larger than today's apps are. This makes everything finer at once, by the same.
+const SMALLER: f32 = 0.8;
+
 /// How large the person wants their text: 1 is as usual, and Windows goes up to 2.25.
 fn text_size() -> f32 {
     let (key, value) = (ended(r"Software\Microsoft\Accessibility"), ended("TextScaleFactor"));
@@ -1767,9 +1791,9 @@ fn text_size() -> f32 {
     // SAFETY: as above. If it was never set, the 100 stays.
     let found = unsafe { RegGetValueW(0xFFFF_FFFF_8000_0001usize as Handle, key.as_ptr(), value.as_ptr(), 0x10, null_mut(), (&raw mut size).cast(), &mut bytes) } == 0;
     if let Some(test) = made_up("SPEED_TEST_TEXT").and_then(|t| t.parse::<f32>().ok()) {
-        return test.clamp(40.0, 225.0) / 100.0; // very small makes a small screen into a large one
+        return test.clamp(40.0, 225.0) / 100.0 * SMALLER; // very small makes a small screen into a large one
     }
-    (if found { size } else { 100 }).clamp(100, 225) as f32 / 100.0
+    (if found { size } else { 100 }).clamp(100, 225) as f32 / 100.0 * SMALLER
 }
 
 /// The colours of a contrast theme. People who choose one need exactly these.
