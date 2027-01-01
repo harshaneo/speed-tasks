@@ -31,5 +31,20 @@ jobs:
           path: app/target/release/speed-tasks.exe
           if-no-files-found: error
       - name: Test
-        timeout-minutes: 10
-        run: cargo +1.101.0-x86_64-pc-windows-gnu test --workspace --no-fail-fast
+        timeout-minutes: 6
+        run: |
+          cargo +1.101.0-x86_64-pc-windows-gnu test --workspace --no-run
+          $bad = 0
+          foreach ($crate in "speed-pc", "speed-tasks", "speed-window") {
+            $out = "$env:RUNNER_TEMP/$crate.txt"
+            $it = Start-Process cargo -ArgumentList "+1.101.0-x86_64-pc-windows-gnu test -p $crate" -RedirectStandardOutput $out -RedirectStandardError "$out.err" -NoNewWindow -PassThru
+            $null = $it.Handle
+            $done = $it.WaitForExit(90000)
+            if (-not $done) { taskkill /T /F /PID $it.Id | Out-Null }
+            Get-Content $out
+            $good = (Select-String -Path $out -Pattern "\.\.\. ok$").Count
+            $failed = (Select-String -Path $out -Pattern "^test (.*) \.\.\. FAILED|panicked at|has been running").Line -join "%0A"
+            Write-Output "::notice title=$crate::$good passed, finished: $done"
+            if (-not $done -or $it.ExitCode -ne 0) { $bad = 1; Write-Output "::error title=$crate::$failed" }
+          }
+          exit $bad
