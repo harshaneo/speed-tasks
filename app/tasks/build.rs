@@ -5,6 +5,19 @@ use std::path::PathBuf;
 
 const ICON: &str = "../../brand/icon.ico";
 
+/// It starts with the rights of whoever opens it. For a deed that needs an administrator, Windows asks.
+const NEEDS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+</assembly>
+"#;
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={ICON}");
@@ -21,8 +34,8 @@ fn main() {
         let (bytes, from) = (long(at + 8), long(at + 12));
         pictures.push((n as u32 + 1, ico[from..from + bytes].to_vec()));
     }
-    // 3 is a picture, 14 the list of them, 16 the name and version.
-    let object = object(&[(3, pictures), (14, vec![(1, list)]), (16, vec![(1, about())])]);
+    // 3 is a picture, 14 the list of them, 16 the name and version, 24 what it needs to run.
+    let object = object(&[(3, pictures), (14, vec![(1, list)]), (16, vec![(1, about())]), (24, vec![(1, NEEDS.into())])]);
     let to = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("about.o");
     std::fs::write(&to, object).unwrap();
     println!("cargo:rustc-link-arg-bins={}", to.display());

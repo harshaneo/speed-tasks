@@ -428,11 +428,15 @@ pub fn is_admin() -> bool {
 /// the person first, unless this PC is set to never ask.
 pub fn as_admin(words: &str, wait: bool) -> Done {
     use std::os::windows::ffi::OsStrExt;
+    // Windows would stop reading there, and then it would be another command.
+    if words.contains('\0') {
+        return Err(87);
+    }
     let program = std::env::current_exe().map_err(|_| 2u32)?;
     let program: Vec<u16> = program.as_os_str().encode_wide().chain([0]).collect();
     let (verb, words) = (ended("runas"), ended(words));
     // 0x40: we want to know when it ends. 0x400: no message box of its own. 0x100: done when this returns.
-    let mut about = Execute { bytes: size_of::<Execute>() as u32, mask: 0x540, window: null_mut(), verb: verb.as_ptr(), file: program.as_ptr(), words: words.as_ptr(), folder: null(), show: if wait { 0 } else { 1 }, instance: null_mut(), list: null(), class: null(), class_key: null_mut(), key: 0, icon: null_mut(), process: null_mut() };
+    let mut about = Execute { bytes: size_of::<Execute>() as u32, mask: 0x540, window: null_mut(), verb: verb.as_ptr(), file: program.as_ptr(), words: words.as_ptr(), folder: null(), show: 1, instance: null_mut(), list: null(), class: null(), class_key: null_mut(), key: 0, icon: null_mut(), process: null_mut() };
     // SAFETY: the struct is filled as documented, texts end in 0 and live through the call, the handle is closed once.
     unsafe {
         done(ShellExecuteExW(&mut about) != 0)?;
@@ -447,6 +451,26 @@ pub fn as_admin(words: &str, wait: bool) -> Done {
         let mut code = 1;
         GetExitCodeProcess(process.0, &mut code);
         if code == 0 { Ok(()) } else { Err(code) }
+    }
+}
+
+/// Takes a command apart as Windows does.
+#[cfg(test)]
+pub(crate) fn apart(command: &str) -> Vec<String> {
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn CommandLineToArgvW(line: *const u16, many: *mut i32) -> *mut *mut u16;
+    }
+    let line: Vec<u16> = format!("x.exe {command}").encode_utf16().chain([0]).collect();
+    let mut many = 0;
+    // SAFETY: the text ends in 0, and so many texts are there as Windows says. They stay until the test ends.
+    unsafe {
+        let all = CommandLineToArgvW(line.as_ptr(), &mut many);
+        (1..many as usize).map(|n| {
+            let at = *all.add(n);
+            let long = (0..).take_while(|i| *at.add(*i) != 0).count();
+            String::from_utf16(std::slice::from_raw_parts(at, long)).unwrap()
+        }).collect()
     }
 }
 

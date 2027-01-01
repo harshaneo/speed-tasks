@@ -32,15 +32,55 @@ pub enum Deed {
 
 const NOT_KNOWN: u32 = 87;
 
-fn hide(text: &str) -> String {
-    // So that no name can ever be taken for another word.
-    format!("x{}", text.bytes().map(|b| format!("{b:02x}")).collect::<String>())
+/// Names say that they are names, so that none of them can ever be taken for another word.
+fn name_is(text: &str) -> String {
+    format!("name={text}")
 }
 
-fn show(word: &str) -> Option<String> {
-    let hex = word.strip_prefix('x').filter(|h| h.len() % 2 == 0 && h.is_ascii())?;
-    let bytes = (0..hex.len() / 2).map(|n| u8::from_str_radix(&hex[n * 2..n * 2 + 2], 16).ok()).collect::<Option<Vec<_>>>()?;
-    String::from_utf8(bytes).ok()
+fn name_in(word: &str) -> Option<String> {
+    word.strip_prefix("name=").map(str::to_string)
+}
+
+/// What a setting becomes, so that a person can read it.
+fn value_is(value: &Option<Value>) -> String {
+    match value {
+        None => "remove".into(),
+        Some(Value::Number(n)) => format!("number={n}"),
+        Some(Value::Text(t)) => format!("text={t}"),
+        Some(other) => format!("value={}", other.code()),
+    }
+}
+
+fn value_in(word: &str) -> Option<Option<Value>> {
+    if word == "remove" {
+        return Some(None);
+    }
+    Some(Some(match word.split_once('=')? {
+        ("number", n) => Value::Number(n.parse().ok()?),
+        ("text", t) => Value::Text(t.into()),
+        ("value", v) => Value::from_code(v)?,
+        _ => return None,
+    }))
+}
+
+/// One word as Windows wants it in a command: between quotes if it needs them, with what is inside marked.
+fn quoted(word: &str) -> String {
+    if !word.is_empty() && word.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_=:.+".contains(&b)) {
+        return word.into();
+    }
+    let (mut out, mut slashes) = (String::from("\""), 0);
+    for c in word.chars() {
+        match c {
+            '\\' => slashes += 1,
+            // The ones before a quote count double, and the quote gets one of its own.
+            '"' => { out.extend(std::iter::repeat_n('\\', slashes + 1)); slashes = 0 }
+            _ => slashes = 0,
+        }
+        out.push(c);
+    }
+    out.extend(std::iter::repeat_n('\\', slashes));
+    out.push('"');
+    out
 }
 
 fn yes(on: bool) -> &'static str {
@@ -52,27 +92,32 @@ fn on(word: &str) -> Option<bool> {
 }
 
 impl Deed {
+    /// The whole command, in words that a person can read too.
     pub fn words(&self) -> String {
-        let one = |name: &str, what: &str| format!("--deed {name} {}", hide(what));
+        std::iter::once("--deed".to_string()).chain(self.list().iter().map(|w| quoted(w))).collect::<Vec<_>>().join(" ")
+    }
+
+    fn list(&self) -> Vec<String> {
+        let who = |(p, b): (u32, u64)| format!("{p}:{b}");
         match self {
-            Deed::StartService(n) => one("start", n),
-            Deed::StopService(n) => one("stop", n),
-            Deed::RestartService(n) => one("restart", n),
-            Deed::ServiceStart(n, s) => format!("{} {}", one("when", n), s.word()),
+            Deed::StartService(n) => vec!["start-service".into(), name_is(n)],
+            Deed::StopService(n) => vec!["stop-service".into(), name_is(n)],
+            Deed::RestartService(n) => vec!["restart-service".into(), name_is(n)],
+            Deed::ServiceStart(n, s) => vec!["service-starts".into(), name_is(n), s.word().into()],
             Deed::Switch(from, id, on) => {
                 let from = match from { From::Line(Hive::Pc, false) => "line", From::Line(Hive::Pc, true) => "old-line", From::Folder(Hive::Pc) => "folder", From::Task => "task", _ => "mine" };
-                format!("{} {from} {}", one("switch", id), yes(*on))
+                vec!["startup".into(), name_is(id), from.into(), yes(*on).into()]
             }
-            Deed::RunTask(id) => one("run-task", id),
-            Deed::StopTask(id) => one("stop-task", id),
-            Deed::Tweak(id, values) => format!("{} {}", one("tweak", id), values.iter().map(|v| v.as_ref().map_or("-".into(), Value::code)).collect::<Vec<_>>().join(" ")),
-            Deed::Plan(id) => one("plan", &id.to_string()),
-            Deed::Turn(dial, value) => format!("--deed turn {} {value}", dial.word()),
-            Deed::End(all) => format!("--deed end {}", all.iter().map(|(p, b)| format!("{p}:{b}")).collect::<Vec<_>>().join(" ")),
-            Deed::Pause(p, b, o) => format!("--deed pause {p}:{b} {}", yes(*o)),
-            Deed::Rank(p, b, r) => format!("--deed rank {p}:{b} {}", Rank::ALL.iter().position(|x| x == r).unwrap_or(2)),
-            Deed::HoldBack(p, b, o) => format!("--deed hold {p}:{b} {}", yes(*o)),
-            Deed::All(all) => format!("--deed {}", all.iter().map(|d| d.words()["--deed ".len()..].to_string()).collect::<Vec<_>>().join(" + ")),
+            Deed::RunTask(id) => vec!["run-task".into(), name_is(id)],
+            Deed::StopTask(id) => vec!["stop-task".into(), name_is(id)],
+            Deed::Tweak(id, values) => ["setting".into(), name_is(id)].into_iter().chain(values.iter().map(value_is)).collect(),
+            Deed::Plan(id) => vec!["power-plan".into(), name_is(&id.to_string())],
+            Deed::Turn(dial, value) => vec!["power".into(), dial.word().into(), value.to_string()],
+            Deed::End(all) => std::iter::once("end-programs".into()).chain(all.iter().map(|a| who(*a))).collect(),
+            Deed::Pause(p, b, o) => vec!["pause-program".into(), who((*p, *b)), yes(*o).into()],
+            Deed::Rank(p, b, r) => vec!["priority".into(), who((*p, *b)), Rank::ALL.iter().position(|x| x == r).unwrap_or(2).to_string()],
+            Deed::HoldBack(p, b, o) => vec!["hold-back".into(), who((*p, *b)), yes(*o).into()],
+            Deed::All(all) => all.iter().map(Deed::list).collect::<Vec<_>>().join(&"+".to_string()),
         }
     }
 
@@ -82,34 +127,34 @@ impl Deed {
             return words.split(|w| w == "+").map(Deed::read).collect::<Option<_>>().map(Deed::All);
         }
         let word = |n: usize| words.get(n).map(String::as_str);
-        let name = || word(1).and_then(show);
+        let name = || word(1).and_then(name_in);
         let who = |n: usize| word(n)?.split_once(':').and_then(|(p, b)| Some((p.parse::<u32>().ok()?, b.parse::<u64>().ok()?)));
         Some(match (word(0)?, words.len()) {
-            ("start", 2) => Deed::StartService(name()?),
-            ("stop", 2) => Deed::StopService(name()?),
-            ("restart", 2) => Deed::RestartService(name()?),
-            ("when", 3) => Deed::ServiceStart(name()?, Start::from_word(word(2)?)?),
-            ("switch", 4) => {
+            ("start-service", 2) => Deed::StartService(name()?),
+            ("stop-service", 2) => Deed::StopService(name()?),
+            ("restart-service", 2) => Deed::RestartService(name()?),
+            ("service-starts", 3) => Deed::ServiceStart(name()?, Start::from_word(word(2)?)?),
+            ("startup", 4) => {
                 let from = match word(2)? { "line" => From::Line(Hive::Pc, false), "old-line" => From::Line(Hive::Pc, true), "folder" => From::Folder(Hive::Pc), "task" => From::Task, _ => return None };
                 Deed::Switch(from, name()?, on(word(3)?)?)
             }
             ("run-task", 2) => Deed::RunTask(name()?),
             ("stop-task", 2) => Deed::StopTask(name()?),
-            ("tweak", 3..) => {
+            ("setting", 3..) => {
                 let id = name()?;
-                let values = words[2..].iter().map(|w| if w == "-" { Some(None) } else { Value::from_code(w).map(Some) }).collect::<Option<Vec<_>>>()?;
+                let values = words[2..].iter().map(|w| value_in(w)).collect::<Option<Vec<_>>>()?;
                 (tweaks::find(&id)?.lines.len() == values.len()).then_some(Deed::Tweak(id, values))?
             }
-            ("plan", 2) => {
+            ("power-plan", 2) => {
                 let id = name()?;
                 let fits = id.len() == 36 && id.char_indices().all(|(n, c)| if [8, 13, 18, 23].contains(&n) { c == '-' } else { c.is_ascii_hexdigit() });
                 fits.then(|| Deed::Plan(Guid::new(&id)))?
             }
-            ("turn", 3) => Deed::Turn(Dial::from_word(word(1)?)?, word(2)?.parse().ok()?),
-            ("end", 2..=200) => Deed::End((1..words.len()).map(who).collect::<Option<_>>()?),
-            ("pause", 3) => who(1).and_then(|(p, b)| Some(Deed::Pause(p, b, on(word(2)?)?)))?,
-            ("rank", 3) => who(1).and_then(|(p, b)| Some(Deed::Rank(p, b, *Rank::ALL.get(word(2)?.parse::<usize>().ok()?)?)))?,
-            ("hold", 3) => who(1).and_then(|(p, b)| Some(Deed::HoldBack(p, b, on(word(2)?)?)))?,
+            ("power", 3) => Deed::Turn(Dial::from_word(word(1)?)?, word(2)?.parse().ok()?),
+            ("end-programs", 2..=200) => Deed::End((1..words.len()).map(who).collect::<Option<_>>()?),
+            ("pause-program", 3) => who(1).and_then(|(p, b)| Some(Deed::Pause(p, b, on(word(2)?)?)))?,
+            ("priority", 3) => who(1).and_then(|(p, b)| Some(Deed::Rank(p, b, *Rank::ALL.get(word(2)?.parse::<usize>().ok()?)?)))?,
+            ("hold-back", 3) => who(1).and_then(|(p, b)| Some(Deed::HoldBack(p, b, on(word(2)?)?)))?,
             _ => return None,
         })
     }
@@ -159,25 +204,36 @@ impl Deed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::windows::apart;
 
     #[test]
     fn words_come_back() {
         let all = [
             Deed::StartService("a b\" --deed".into()), Deed::StopService("ä".into()), Deed::RestartService("x".into()), Deed::ServiceStart("s".into(), Start::Delayed),
-            Deed::Switch(From::Line(Hive::Pc, true), "a \\ b".into(), false), Deed::Switch(From::Task, r"\x\y z".into(), true), Deed::RunTask(r"\a".into()), Deed::StopTask(r"\a".into()),
-            Deed::Tweak("telemetry".into(), vec![Some(Value::Number(0)), None, Some(Value::Text("a b".into()))]), Deed::Plan(Guid::new("381b4222-f694-41f0-9685-ff5bb260df2e")),
+            Deed::Switch(From::Line(Hive::Pc, true), "a \\ b".into(), false), Deed::Switch(From::Task, r"\x\y z".into(), true), Deed::RunTask(r"\a".into()), Deed::StopTask(r"\a b\\".into()),
+            Deed::StopService("\\\" + stop-service \\\\\"".into()), Deed::StopService(String::new()), Deed::StopService("a\tb\"\"".into()), Deed::StopService("&|<>^%PATH%'".into()),
+            Deed::Tweak("telemetry".into(), vec![Some(Value::Number(0)), None, Some(Value::Text("a b".into()))]), Deed::Tweak("telemetry".into(), vec![Some(Value::Raw(3, vec![1, 255])), Some(Value::Text("remove".into())), Some(Value::Expand("%x% y".into()))]),
+            Deed::Plan(Guid::new("381b4222-f694-41f0-9685-ff5bb260df2e")),
             Deed::Turn(Dial::Awake, 100), Deed::End(vec![(1, 2), (3, 4)]), Deed::Pause(5, 6, true), Deed::Rank(7, 8, Rank::High), Deed::HoldBack(9, 10, false),
-            Deed::All(vec![Deed::Turn(Dial::Boost, 0), Deed::StartService("+".into())]),
+            Deed::All(vec![Deed::Turn(Dial::Boost, 0), Deed::StartService("+".into()), Deed::StopService("b c".into())]),
         ];
         for deed in all {
-            let words: Vec<String> = deed.words().split(' ').skip(1).map(str::to_string).collect();
-            assert_eq!(Deed::read(&words), Some(deed.clone()), "{words:?}");
+            let words = apart(&deed.words());
+            assert_eq!(words[0], "--deed");
+            assert_eq!(Deed::read(&words[1..]), Some(deed.clone()), "{words:?}");
         }
     }
 
     #[test]
+    fn a_person_can_read_it() {
+        assert_eq!(Deed::StopService("Spooler".into()).words(), "--deed stop-service name=Spooler");
+        assert_eq!(Deed::RunTask(r"\My task".into()).words(), r#"--deed run-task "name=\My task""#);
+        assert_eq!(Deed::Tweak("telemetry".into(), vec![Some(Value::Number(1)), None]).words(), "--deed setting name=telemetry number=1 remove");
+    }
+
+    #[test]
     fn anything_else_is_refused() {
-        for bad in ["", "format x41", "stop", "stop 41", "stop x4", "tweak x41 4:00", "turn awake", "turn all 3", "plan x41", "end 1", "rank 1:2 9", "switch x41 mine on", "tweak x74656c656d65747279 4:00000000"] {
+        for bad in ["", "format name=A", "stop-service", "stop-service A", "stop-service name=A more", "setting name=A number=0", "power awake", "power all 3", "power-plan name=A", "end-programs 1", "priority 1:2 9", "startup name=A mine on", "setting name=telemetry number=0", "setting name=telemetry other=0", "stop-service name=A +"] {
             let words: Vec<String> = bad.split(' ').map(str::to_string).collect();
             assert_eq!(Deed::read(&words), None, "{bad}");
         }

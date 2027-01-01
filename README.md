@@ -67,6 +67,14 @@ Nothing by itself. Three things go out only when you ask for them:
 - **Ask VirusTotal** sends the fingerprint of a file (SHA-256), never the file. With your own key the answer shows up in the app, and Windows locks the key on your PC. Without one, the page opens in your browser.
 - **Look it up on Google** opens your browser with the name of the program.
 
+## If your antivirus warns you
+
+Some antivirus programs may take Speed Tasks for a threat. Kaspersky did so once with version 0.1.0. It is new, it is not signed yet, and it does things that a harmful program could do too: it stops programs and services, changes settings of Windows, and lists who your PC talks to.
+
+It does not read what your programs send or receive. It asks for administrator rights only when something you press needs them, and it gives Windows a plain command for it, such as `--deed stop-service name=Spooler`.
+
+You do not have to believe us. All of the code is here, and GitHub builds the app from it in the open, under [Actions](../../actions). If you are not sure, leave it out.
+
 ## What has not been tried yet
 
 - Stopping services and hidden tasks as administrator

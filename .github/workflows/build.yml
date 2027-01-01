@@ -1,0 +1,35 @@
+# Builds the app from this code on a clean PC of GitHub, so that everybody can see that the file comes from the code.
+name: Build
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Rust
+        run: rustup toolchain install 1.101.0-x86_64-pc-windows-gnu --profile minimal
+      - name: Build
+        run: cargo +1.101.0-x86_64-pc-windows-gnu build --release --locked -p speed-tasks
+      - name: The number of the file
+        run: Get-FileHash target/release/speed-tasks.exe -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speed-tasks
+          path: app/target/release/speed-tasks.exe
+          if-no-files-found: error
+      - name: Test
+        timeout-minutes: 10
+        run: cargo +1.101.0-x86_64-pc-windows-gnu test --workspace --no-fail-fast
