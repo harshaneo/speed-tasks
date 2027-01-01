@@ -30,6 +30,22 @@ jobs:
           name: speed-tasks
           path: app/target/release/speed-tasks.exe
           if-no-files-found: error
+      - name: Open it, with and without movement
+        timeout-minutes: 2
+        run: |
+          Add-Type -Namespace Pc -Name Ask -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint what, uint a, IntPtr b, uint c);'
+          $bad = 0
+          foreach ($on in 1, 0) {
+            $null = [Pc.Ask]::SystemParametersInfoW(0x1043, 0, [IntPtr]$on, 3)
+            $it = Start-Process target/release/speed-tasks.exe -PassThru
+            Start-Sleep 8
+            $it.Refresh()
+            $fine = -not $it.HasExited -and $it.MainWindowHandle -ne 0 -and $it.Responding
+            Write-Output "::notice title=Movement ${on}::window and answers: $fine, processor seconds: $($it.TotalProcessorTime.TotalSeconds)"
+            if (-not $fine) { $bad = 1 }
+            if (-not $it.HasExited) { $it.Kill() }
+          }
+          exit $bad
       - name: Test
         timeout-minutes: 6
         run: |
